@@ -1,0 +1,1 @@
+Work on main only. Preserve concurrent commits; use exact-parent fast-forward. Never commit keys or credentials. Verify CI and actual release assets before reporting success. Keep PROJECT_CONTEXT.md updated. Do not describe provider access as verified until tested with an authorized file. Do not bypass required provider access controls.

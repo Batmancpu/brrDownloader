@@ -36,7 +36,7 @@ public class TransferService extends Service {
     }catch(Exception e){fail++;last=e instanceof IOException && e.getMessage()!=null && e.getMessage().matches("^[A-Za-z0-9 ._-]{1,100}$")?e.getMessage():"Transfer failed"; }
   }
   String summary=ok+" saved, "+fail+" failed"+(cancelled?", cancelled":"")+(last.isEmpty()?"":". "+last);
-  getSystemService(NotificationManager.class).notify(DONE,notification("Download results",summary,-1,false));stopForeground(STOP_FOREGROUND_REMOVE);stopSelf();});
+  postNotification(DONE,notification("Download results",summary,-1,false));stopForeground(STOP_FOREGROUND_REMOVE);stopSelf();});
   return START_NOT_STICKY;
  }
  private Notification notification(String title,String text,int progress,boolean ongoing){
@@ -45,13 +45,14 @@ public class TransferService extends Service {
   if(ongoing){b.setProgress(100,Math.max(0,progress),progress<0);Intent c=new Intent(this,TransferService.class).setAction("cancel");b.addAction(new Notification.Action.Builder(null,"Cancel",PendingIntent.getService(this,1,c,PendingIntent.FLAG_IMMUTABLE|PendingIntent.FLAG_UPDATE_CURRENT)).build());}
   return b.build();
  }
- private void notifyProgress(String t,String s,int p){getSystemService(NotificationManager.class).notify(ACTIVE,notification(t,s,p,true));}
+ private void notifyProgress(String t,String s,int p){postNotification(ACTIVE,notification(t,s,p,true));}
+ private void postNotification(int id,Notification notification){if(Build.VERSION.SDK_INT<33 || checkSelfPermission(android.Manifest.permission.POST_NOTIFICATIONS)==android.content.pm.PackageManager.PERMISSION_GRANTED)getSystemService(NotificationManager.class).notify(id,notification);}
  private HttpURLConnection connect(String url)throws IOException{
   if(!SourceParser.https(url))throw new IOException("HTTPS URL required");
   HttpURLConnection c=(HttpURLConnection)new URL(url).openConnection();c.setInstanceFollowRedirects(false);c.setConnectTimeout(20000);c.setReadTimeout(60000);c.setRequestProperty("Accept-Encoding","identity");current=c;return c;
  }
  private String resolve(String code,String key)throws Exception{
-  if(key==null||key.isBlank())throw new IOException("Authorized provider API key required");
+  if(key==null||key.trim().isEmpty())throw new IOException("Authorized provider API key required");
   String address="https://devuploads.com/api/file/direct_link?key="+URLEncoder.encode(key,"UTF-8")+"&file_code="+code;
   HttpURLConnection c=connect(address);try{
    if(c.getResponseCode()!=200)throw new IOException("Provider authorization or API failed");

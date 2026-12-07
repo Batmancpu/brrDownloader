@@ -21,12 +21,12 @@ public class MainActivity extends Activity {
   TextView title=new TextView(this);title.setText("BRR Downloader");title.setTextSize(27);title.setTypeface(null,Typeface.BOLD);root.addView(title);
   TextView info=new TextView(this);info.setText("Paste a daily ePaperWala page or an authorized direct HTTPS PDF link. Files are saved to Download/Newspapers. Provider access may require your own authorized API key.");root.addView(info);
   input=new EditText(this);input.setHint("Paste newspaper link");input.setInputType(17);root.addView(input);
-  key=new EditText(this);key.setHint("DevUploads API key (optional, session only)");key.setInputType(129);root.addView(key);
+  key=new EditText(this);key.setHint("DevUploads API key (optional, session only)");key.setInputType(129);key.setSaveEnabled(false);root.addView(key);
   load=new Button(this);load.setText("Find newspapers");root.addView(load);load.setOnClickListener(v->loadPage());
   status=new TextView(this);root.addView(status);
   results=new LinearLayout(this);results.setOrientation(1);root.addView(results);
   download=new Button(this);download.setText("Download selected");root.addView(download);download.setEnabled(false);download.setOnClickListener(v->submit());
-  Button direct=new Button(this);direct.setText("Download authorized direct PDF");root.addView(direct);direct.setOnClickListener(v->{String s=input.getText().toString().trim();if(!SourceParser.https(s)||SourceParser.daily(s)||SourceParser.code(s)!=null){status.setText("Enter an authorized direct HTTPS file URL, not a listing or access page.");return;}start(new ArrayList<>(List.of("Newspaper")),new ArrayList<>(List.of(s)),"");});
+  Button direct=new Button(this);direct.setText("Download authorized direct PDF");root.addView(direct);direct.setOnClickListener(v->{String s=input.getText().toString().trim();if(!SourceParser.https(s)||SourceParser.daily(s)||SourceParser.code(s)!=null){status.setText("Enter an authorized direct HTTPS file URL, not a listing or access page.");return;}start(new ArrayList<>(Collections.singletonList("Newspaper")),new ArrayList<>(Collections.singletonList(s)),"");});
   Button folder=new Button(this);folder.setText("Open Downloads");root.addView(folder);folder.setOnClickListener(v->{try{startActivity(new Intent(android.app.DownloadManager.ACTION_VIEW_DOWNLOADS));}catch(Exception e){status.setText("Open your Files app, then Download/Newspapers.");}});
   if(Build.VERSION.SDK_INT>=33 && checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS)!=PackageManager.PERMISSION_GRANTED)requestPermissions(new String[]{Manifest.permission.POST_NOTIFICATIONS},9);
   accept(getIntent());

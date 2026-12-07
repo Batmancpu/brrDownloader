@@ -3,3 +3,5 @@ Initial preview 0.1.0. Java Android UI, jsoup source parser, foreground dataSync
 CI run 47751118189 failed in SDK setup because the retired tools package was requested; replaced setup action with explicit SDK manager installation. Also adjusted pre-API-33 Java compatibility and notification permission checks.
 
 CI run 47751224246 compiled, assembled debug APK and passed unit tests, then failed lint on numeric layout orientation constants. Replaced with named constants and added lint report output on failure.
+
+0.2.0: Implemented persistent private JSON queue/history, stable source/date identities, edition date confirmation, saved publication choices, manual retry and sticky service restart, bounded transient HTTP/network retry, pending MediaStore recovery, diagnostic clipboard report, share input and temporary APK release. Credentials remain session only. API authorization, live source and target-device verification remain blocked; no HTTP Range resume or reboot automation. Temporary debug certificate can differ from 0.1.0. Unit tests cover date, IDs, retry policy, filename and source parser. No claim of full completion.

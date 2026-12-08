@@ -9,3 +9,5 @@ Manual clipboard fallback, scheduled WorkManager checks, background user-initiat
 Temporary signing; uninstall the older preview if the certificate differs. Existing files in Downloads are not deleted by the app. Folder access must be regranted after reinstall.
 
 Build JDK 17, Gradle 8.9, SDK 35: gradle :app:testDebugUnitTest :app:lintDebug :app:assembleDebug.
+
+0.4.0 improves local activation with independent cipher instances, authenticated readback, clipboard entry and synthetic crypto tests. Activation enables discovery only. Device-level acceptance remains pending.

@@ -27,7 +27,7 @@ final class Folder {
   }return null;
  }
  static int validate(File f)throws IOException{
-  try(InputStream in=new FileInputStream(f)){byte[] b=new byte[5];if(in.read(b)!=5||!Arrays.equals(b,new byte[]{37,80,68,70,45}))throw new IOException("Not PDF");}
+  try(InputStream in=new FileInputStream(f)){byte[] b=new byte[5];if(new DataInputStream(in).read(b,0,5)!=5||!Arrays.equals(b,new byte[]{37,80,68,70,45}))throw new IOException("Not PDF");}
   try(ParcelFileDescriptor fd=ParcelFileDescriptor.open(f,ParcelFileDescriptor.MODE_READ_ONLY);PdfRenderer pdf=new PdfRenderer(fd)){if(pdf.getPageCount()<1)throw new IOException("Empty PDF");return pdf.getPageCount();}
  }
  static int validateUri(Context c,Uri u)throws IOException{
@@ -41,7 +41,7 @@ final class Folder {
   try{
    try(InputStream in=new FileInputStream(f);OutputStream out=cr.openOutputStream(partial,"w")){if(out==null)throw new IOException("Cannot open document");byte[] b=new byte[65536];int n;while((n=in.read(b))!=-1){if(Thread.currentThread().isInterrupted())throw new InterruptedIOException();out.write(b,0,n);}}
    Uri renamed=DocumentsContract.renameDocument(cr,partial,filename);if(renamed==null)throw new IOException("Cannot rename document");partial=renamed;
-   validateUri(c,renamed);success=true;return renamed;
+   validateUri(c,renamed);try(Cursor q=cr.query(renamed,new String[]{Document.COLUMN_DISPLAY_NAME,Document.COLUMN_SIZE},null,null,null)){if(q==null||!q.moveToFirst()||!filename.equals(q.getString(0))||q.getLong(1)!=f.length())throw new IOException("Saved document name or size mismatch");}success=true;return renamed;
   }finally{if(!success)try{DocumentsContract.deleteDocument(cr,partial);}catch(Exception ignored){}}
  }
 }

@@ -39,7 +39,7 @@ public class DownloadWorker extends Worker {
    Set<String> selected=Prefs.selected(c);Set<String> saved=new HashSet<>();Set<String> attempted=new HashSet<>();
    for(String paper:selected)if(already(today,paper))saved.add(paper);
    String supplied=getInputData().getString("link"),manualPaper=getInputData().getString("paper");
-   if(supplied!=null&&manualPaper!=null){attempted.add(manualPaper);if(fetchPdf(today,manualPaper,"MAN",supplied))saved.add(manualPaper);}
+   if(supplied!=null&&manualPaper!=null){selected=Collections.singleton(manualPaper);saved.retainAll(selected);attempted.add(manualPaper);if(fetchPdf(today,manualPaper,"MAN",supplied))saved.add(manualPaper);}
    else if(supplied!=null){
     discover(supplied,today,"EPW",selected,saved,attempted,false);
    }else{
@@ -66,8 +66,8 @@ public class DownloadWorker extends Worker {
    if(date==null){for(org.jsoup.nodes.Element h:doc.select("h1,h2,h3,time")){date=Edition.fromText(h.text(),today);if(date!=null)break;}}
    if(date==null&&official){date=Edition.fromText(doc.text(),today);}
    if(date==null||!date.equals(today)){Logbook.event(c,"EDITION_MISMATCH",source+" expected="+today+" actual="+(date==null?"unknown":date.toString()));return;}
-   List<SourceParser.Entry> entries=SourceParser.parse(html,url,official);Logbook.event(c,"PARSER",source+" recognized="+entries.size());
-   for(SourceParser.Entry e:entries){if(isStopped()||!selected.contains(e.code())||saved.contains(e.code()))continue;attempted.add(e.code());
+   List<SourceParser.Entry> entries=SourceParser.parse(html,url,official);Logbook.event(c,"PARSER",source+" recognized="+entries.size()+" links="+doc.select("a[href]").size());
+   for(SourceParser.Entry e:entries){Logbook.event(c,"PARSER_ENTRY",source+" "+e.code()+" direct="+e.direct());if(isStopped()||!selected.contains(e.code())||saved.contains(e.code()))continue;attempted.add(e.code());
     if(e.direct()){if(fetchPdf(date,e.code(),source,e.url()))saved.add(e.code());}
     else QueueStore.set(c,date,e.code(),source,"ACTION_REQUIRED","Provider does not expose public direct PDF");
    }
@@ -90,7 +90,7 @@ public class DownloadWorker extends Worker {
      throw new IOException("HTTP failure");
     }
     if(h==null)throw new IOException("redirect limit");
-    String mime=h.getContentType();long length=h.getContentLengthLong();if(length>MAX)throw new IOException("size limit");
+    String mime=h.getContentType();long length=h.getContentLengthLong();Logbook.event(c,"TRANSFER_METADATA",source+" "+paper+" bytes="+length+" range="+("bytes".equalsIgnoreCase(h.getHeaderField("Accept-Ranges")))+" mime="+(mime==null?"unknown":mime.toLowerCase(Locale.ROOT).contains("pdf")?"pdf":mime.toLowerCase(Locale.ROOT).contains("html")?"html":"other"));if(length>MAX)throw new IOException("size limit");
     if(mime!=null&&(mime.toLowerCase(Locale.ROOT).startsWith("text/")||mime.toLowerCase(Locale.ROOT).contains("html")))throw new AccessException();
     temp=File.createTempFile("paper-",".part",c.getCacheDir());long bytes=0,last=0;try(InputStream in=h.getInputStream();OutputStream out=new FileOutputStream(temp)){
      byte[] buffer=new byte[65536];int n;while((n=in.read(buffer))!=-1){if(isStopped()||SystemClock.elapsedRealtime()-started>8*60*1000L)throw new InterruptedIOException();bytes+=n;if(bytes>MAX)throw new IOException("size limit");out.write(buffer,0,n);
@@ -99,7 +99,7 @@ public class DownloadWorker extends Worker {
     }
     if(length>=0&&length!=bytes)throw new RetryException(0);
     int pages=Folder.validate(temp);Logbook.event(c,"PDF_VALID",source+" "+paper+" bytes="+bytes+" expected="+length+" pages="+pages);
-    QueueStore.set(c,date,paper,source,"SAVING","PDF validated");Folder.publish(c,temp,Edition.filename(date,paper,source));
+    QueueStore.set(c,date,paper,source,"SAVING","PDF validated");Folder.publish(c,temp,Edition.filename(date,paper,source));Logbook.event(c,"FILE_SAVED",source+" "+paper+" pages="+pages);
     QueueStore.set(c,date,paper,source,"DONE","Pages "+pages+" bytes "+bytes);return true;
    }catch(AccessException e){QueueStore.set(c,date,paper,source,"ACTION_REQUIRED","Public PDF unavailable");return false;}
    catch(RetryException|SocketTimeoutException|UnknownHostException|ConnectException e){Logbook.error(c,"TRANSFER_RETRY",e);long delay=e instanceof RetryException?((RetryException)e).wait:0;if(attempt==3||delay>60000){QueueStore.set(c,date,paper,source,"RETRY_LATER","Temporary network or server failure");return false;}try{Thread.sleep(Math.max(delay,attempt*3000L));}catch(InterruptedException x){Thread.currentThread().interrupt();return false;}}

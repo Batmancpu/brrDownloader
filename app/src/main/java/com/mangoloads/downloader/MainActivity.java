@@ -1,61 +1,66 @@
 package com.mangoloads.downloader;
 import android.Manifest;
 import android.app.*;
-import android.os.*;
 import android.content.*;
 import android.content.pm.PackageManager;
-import android.net.Uri;
+import android.graphics.Color;
 import android.graphics.Typeface;
+import android.graphics.drawable.GradientDrawable;
+import android.net.Uri;
+import android.os.*;
+import android.provider.DocumentsContract;
+import android.view.*;
 import android.widget.*;
 import java.util.*;
 import java.util.concurrent.*;
-import org.jsoup.Jsoup;
+
 public class MainActivity extends Activity {
- private EditText input,key,date;
- private LinearLayout results;private TextView status,history;private Button load,download;
- private final ExecutorService io=Executors.newSingleThreadExecutor();
+ private static final int PICK=40;
+ private LinearLayout root;private TextView history,subtitle;
  private final Handler handler=new Handler(Looper.getMainLooper());
- private List<SourceParser.Entry> entries=new ArrayList<>();private final List<CheckBox> checks=new ArrayList<>();
- private final Runnable refresh=new Runnable(){public void run(){renderHistory();handler.postDelayed(this,1500);}};
- @Override public void onCreate(Bundle b){
-  super.onCreate(b);ScrollView scroll=new ScrollView(this);LinearLayout root=new LinearLayout(this);root.setOrientation(LinearLayout.VERTICAL);
-  int p=(int)(20*getResources().getDisplayMetrics().density);root.setPadding(p,p,p,p);scroll.addView(root);setContentView(scroll);
-  TextView title=new TextView(this);title.setText("BRR Downloader");title.setTextSize(27);title.setTypeface(null,Typeface.BOLD);root.addView(title);
-  TextView info=new TextView(this);info.setText("Paste a daily page or an authorized direct PDF link. Files go to Download/Newspapers. DevUploads may require an authorized API key.");root.addView(info);
-  input=new EditText(this);input.setHint("Paste newspaper link");input.setInputType(android.text.InputType.TYPE_CLASS_TEXT|android.text.InputType.TYPE_TEXT_VARIATION_URI);input.setSaveEnabled(false);root.addView(input);
-  Button paste=new Button(this);paste.setText("Paste link");root.addView(paste);paste.setOnClickListener(v->{ClipboardManager cm=(ClipboardManager)getSystemService(CLIPBOARD_SERVICE);if(cm.hasPrimaryClip()&&cm.getPrimaryClip()!=null)input.setText(cm.getPrimaryClip().getItemAt(0).coerceToText(this));});
-  key=new EditText(this);key.setHint("DevUploads API key (session only)");key.setInputType(android.text.InputType.TYPE_CLASS_TEXT|android.text.InputType.TYPE_TEXT_VARIATION_PASSWORD);key.setSaveEnabled(false);root.addView(key);
-  date=new EditText(this);date.setHint("Edition date YYYY-MM-DD");date.setText(Edition.today());date.setSingleLine(true);root.addView(date);
-  load=new Button(this);load.setText("Find newspapers");root.addView(load);load.setOnClickListener(v->loadPage());
-  status=new TextView(this);root.addView(status);results=new LinearLayout(this);results.setOrientation(LinearLayout.VERTICAL);root.addView(results);
-  download=new Button(this);download.setText("Download selected");root.addView(download);download.setEnabled(false);download.setOnClickListener(v->submit());
-  Button direct=new Button(this);direct.setText("Download authorized direct PDF");root.addView(direct);direct.setOnClickListener(v->{String s=input.getText().toString().trim();if(!SourceParser.https(s)||SourceParser.daily(s)||SourceParser.code(s)!=null){status.setText("Enter an authorized direct HTTPS PDF URL.");return;}start(new ArrayList<>(Collections.singletonList("Newspaper")),new ArrayList<>(Collections.singletonList(s)),false);});
-  Button resume=new Button(this);resume.setText("Resume / retry saved queue");root.addView(resume);resume.setOnClickListener(v->start(new ArrayList<>(),new ArrayList<>(),true));
-  Button folder=new Button(this);folder.setText("Open Downloads");root.addView(folder);folder.setOnClickListener(v->{try{startActivity(new Intent(android.app.DownloadManager.ACTION_VIEW_DOWNLOADS));}catch(Exception e){status.setText("Open Files, then Download/Newspapers.");}});
-  history=new TextView(this);root.addView(history);Button logs=new Button(this);logs.setText("Copy diagnostics");root.addView(logs);logs.setOnClickListener(v->{((ClipboardManager)getSystemService(CLIPBOARD_SERVICE)).setPrimaryClip(ClipData.newPlainText("BRR diagnostics","BRR Downloader 0.2.0 / Android "+Build.VERSION.SDK_INT+"\n"+history.getText()));status.setText("Diagnostics copied without URLs or credentials.");});
-  if(Build.VERSION.SDK_INT>=33&&checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS)!=PackageManager.PERMISSION_GRANTED)requestPermissions(new String[]{Manifest.permission.POST_NOTIFICATIONS},9);
-  accept(getIntent());
- }
+ private final ExecutorService io=Executors.newSingleThreadExecutor();
+ private boolean settings=false;private String pending;
+ private final Runnable refresh=new Runnable(){public void run(){if(!settings&&history!=null){history.setText(QueueStore.summary(MainActivity.this,20));subtitle.setText("Today · "+Edition.today()+"\n"+(Folder.ready(MainActivity.this)?"Newspaper folder connected":"Choose Download/Newspaper to begin")+" · "+(Prefs.automatic(MainActivity.this)?"Automatic checks on":"Automatic checks off"));}handler.postDelayed(this,2000);}};
+ @Override public void onCreate(Bundle b){super.onCreate(b);home();if(Build.VERSION.SDK_INT>=33&&checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS)!=PackageManager.PERMISSION_GRANTED)requestPermissions(new String[]{Manifest.permission.POST_NOTIFICATIONS},9);accept(getIntent());}
  @Override protected void onResume(){super.onResume();handler.removeCallbacks(refresh);handler.post(refresh);}
  @Override protected void onPause(){handler.removeCallbacks(refresh);super.onPause();}
  @Override protected void onNewIntent(Intent i){super.onNewIntent(i);accept(i);}
- private void accept(Intent i){if(Intent.ACTION_SEND.equals(i.getAction())){String s=i.getStringExtra(Intent.EXTRA_TEXT);if(s!=null){java.util.regex.Matcher m=java.util.regex.Pattern.compile("https://[^\\s]+").matcher(s);while(m.find()){String u=m.group();if(SourceParser.daily(u)){input.setText(u);loadPage();return;}}}}}
- private void renderHistory(){if(history==null)return;try{List<QueueStore.Task> tasks=new QueueStore(this).all();StringBuilder b=new StringBuilder("Saved queue / history ("+tasks.size()+")\n");for(int i=tasks.size()-1;i>=Math.max(0,tasks.size()-40);i--){QueueStore.Task t=tasks.get(i);b.append(t.date).append(" · ").append(t.name).append(" · ").append(t.state);if(!t.error.isEmpty())b.append(" · ").append(t.error);b.append('\n');}history.setText(b.toString());}catch(Exception e){history.setText("Queue could not be read.");}}
- private void loadPage(){
-  String url=input.getText().toString().trim();if(!SourceParser.daily(url)){status.setText("Paste a supported ePaperWala daily page.");return;}
-  load.setEnabled(false);download.setEnabled(false);results.removeAllViews();checks.clear();entries=new ArrayList<>();status.setText("Reading publication links…");
-  io.execute(()->{try{
-   org.jsoup.Connection.Response r=Jsoup.connect(url).timeout(20000).maxBodySize(2*1024*1024).followRedirects(false).execute();if(r.statusCode()!=200)throw new java.io.IOException();
-   String html=r.body();List<SourceParser.Entry> found=SourceParser.parse(html,url);String edition=Edition.from(url,Jsoup.parse(html).title());
-   runOnUiThread(()->{if(isDestroyed())return;entries=found;date.setText(edition);for(SourceParser.Entry e:found){CheckBox c=new CheckBox(this);c.setText(e.name());c.setChecked(getSharedPreferences("selection",MODE_PRIVATE).getBoolean(e.name(),true));c.setOnCheckedChangeListener((v,checked)->getSharedPreferences("selection",MODE_PRIVATE).edit().putBoolean(e.name(),checked).apply());checks.add(c);results.addView(c);Button b=new Button(this);b.setText("Open provider access");b.setOnClickListener(v->{try{startActivity(new Intent(Intent.ACTION_VIEW,Uri.parse(e.url())));}catch(Exception ignored){}});results.addView(b);}status.setText(found.size()+" links found. Confirm edition date before downloading.");download.setEnabled(!found.isEmpty());load.setEnabled(true);});
-  }catch(Exception e){runOnUiThread(()->{if(!isDestroyed()){status.setText("Unable to read source. Check link and network.");load.setEnabled(true);}});}});
+ private void accept(Intent i){if(Intent.ACTION_SEND.equals(i.getAction())){String link=SourceParser.firstUrl(i.getStringExtra(Intent.EXTRA_TEXT));if(link!=null)submit(link);}}
+ private int dp(int n){return (int)(n*getResources().getDisplayMetrics().density);}
+ private void layout(String heading){
+  ScrollView scroll=new ScrollView(this);root=new LinearLayout(this);root.setOrientation(LinearLayout.VERTICAL);root.setPadding(dp(22),dp(28),dp(22),dp(28));scroll.setFillViewport(true);scroll.addView(root);setContentView(scroll);
+  root.setOnApplyWindowInsetsListener((v,insets)->{android.graphics.Insets bars=insets.getInsets(android.view.WindowInsets.Type.systemBars());v.setPadding(dp(22)+bars.left,dp(28)+bars.top,dp(22)+bars.right,dp(28)+bars.bottom);return insets;});
+  label(heading,30,true);
  }
- private void submit(){ArrayList<String> names=new ArrayList<>(),urls=new ArrayList<>();for(int i=0;i<entries.size();i++)if(checks.get(i).isChecked()){names.add(entries.get(i).name());urls.add(entries.get(i).url());}if(urls.isEmpty()){status.setText("Select at least one newspaper.");return;}start(names,urls,false);}
- private void start(ArrayList<String> names,ArrayList<String> urls,boolean retry){
-  String d=date.getText().toString().trim();if(!retry){try{d=java.time.LocalDate.parse(d).toString();}catch(Exception e){status.setText("Enter a valid edition date YYYY-MM-DD.");return;}}
-  if(TransferService.active){status.setText("A queue is active. Wait for completion or cancel it before submitting another.");return;}
-  Intent i=new Intent(this,TransferService.class);i.putStringArrayListExtra("names",names);i.putStringArrayListExtra("urls",urls);i.putExtra("date",d);i.putExtra("retry",retry);i.putExtra("key",key.getText().toString().trim());
-  try{startForegroundService(i);key.setText("");status.setText("Submitted. Check notifications and saved queue.");}catch(Exception e){status.setText("Could not start transfer.");}
+ private TextView label(String s,int size,boolean bold){TextView t=new TextView(this);t.setText(s);t.setTextSize(size);if(bold)t.setTypeface(Typeface.DEFAULT,Typeface.BOLD);LinearLayout.LayoutParams p=new LinearLayout.LayoutParams(-1,-2);p.bottomMargin=dp(12);root.addView(t,p);return t;}
+ private void button(String title,boolean primary,Runnable run){Button b=new Button(this);b.setText(title);b.setAllCaps(false);b.setTextSize(16);LinearLayout.LayoutParams p=new LinearLayout.LayoutParams(-1,dp(56));p.bottomMargin=dp(10);root.addView(b,p);if(primary){GradientDrawable bg=new GradientDrawable();bg.setColor(0xff2563eb);bg.setCornerRadius(dp(18));b.setBackground(bg);b.setTextColor(Color.WHITE);}b.setOnClickListener(v->run.run());}
+ private void home(){settings=false;layout("brrDownloader");subtitle=label("",15,false);subtitle.setText("Today · "+Edition.today());button("Download today's newspapers",true,()->submit(null));button("Paste & download",false,()->{ClipboardManager cm=(ClipboardManager)getSystemService(CLIPBOARD_SERVICE);ClipData clip=cm.getPrimaryClip();String link=clip==null||clip.getItemCount()==0?null:SourceParser.firstUrl(clip.getItemAt(0).coerceToText(this).toString());if(link==null)toast("Copy a valid HTTPS newspaper link first.");else submit(link);});
+  button("Settings",false,this::showSettings);if(!Folder.ready(this))button("Choose Newspaper folder",false,this::pick);
+  label("Download history",20,true);history=label(QueueStore.summary(this,20),14,false);
  }
- @Override protected void onDestroy(){handler.removeCallbacks(refresh);io.shutdownNow();super.onDestroy();}
+ private void showSettings(){settings=true;layout("Settings");button("Back to downloads",false,this::home);
+  label("Newspapers",18,true);button("Preferred newspapers",false,this::choose);button(Folder.ready(this)?"Folder: Download/Newspaper":"Choose Newspaper folder",false,this::pick);
+  label("Private automation",18,true);button(PrivateProfile.load(this)==null?"Activate private source":"Private source active",false,this::activation);
+  if(PrivateProfile.load(this)!=null)button("Lock private source",false,()->{PrivateProfile.lock(this);Logbook.event(this,"PROFILE_LOCKED","");showSettings();});
+  CheckBox auto=new CheckBox(this);auto.setText("Automatic morning downloads (7 AM–12 PM)");auto.setChecked(Prefs.automatic(this));root.addView(auto);auto.setOnCheckedChangeListener((v,checked)->{Prefs.get(this).edit().putBoolean("automatic",checked).apply();DownloadWorker.schedule(this);});
+  CheckBox wifi=new CheckBox(this);wifi.setText("Wi-Fi only");wifi.setChecked(Prefs.wifi(this));root.addView(wifi);wifi.setOnCheckedChangeListener((v,checked)->{Prefs.get(this).edit().putBoolean("wifi",checked).apply();DownloadWorker.schedule(this);});
+  label("Filenames and diagnostics",18,true);button("Abbreviation dictionary",false,()->{StringBuilder b=new StringBuilder("DDMMYYYY_PUBLICATION_SOURCE.pdf\n\n");for(int i=0;i<Edition.CODES.length;i++)b.append(Edition.CODES[i]).append(" — ").append(Edition.NAMES[i]).append('\n');b.append("\nEPW — Private listing source\nOFF — Official publisher\nMAN — Manually supplied PDF");new AlertDialog.Builder(this).setTitle("Abbreviations").setMessage(b.toString()).setPositiveButton("Close",null).show();});
+  button("Copy full diagnostics",false,()->{((ClipboardManager)getSystemService(CLIPBOARD_SERVICE)).setPrimaryClip(ClipData.newPlainText("brr diagnostics",Logbook.report(this)));toast("Diagnostics copied (private links and keys excluded).");});
+  label("Provider status",18,true);label("Private activation enables edition discovery only. Advertising gates and sign-in requirements are not bypassed. The Pioneer official PDF adapter is experimental. Other publishers remain unavailable until a public full-PDF source is qualified.",14,false);
+ }
+ private void choose(){Set<String> current=Prefs.selected(this);boolean[] selected=new boolean[Edition.CODES.length];for(int i=0;i<selected.length;i++)selected[i]=current.contains(Edition.CODES[i]);
+  new AlertDialog.Builder(this).setTitle("Preferred newspapers").setMultiChoiceItems(Edition.NAMES,selected,(d,i,on)->selected[i]=on).setPositiveButton("Save",(d,w)->{Set<String> out=new HashSet<>();for(int i=0;i<selected.length;i++)if(selected[i])out.add(Edition.CODES[i]);Prefs.select(this,out);toast("Preferences saved");}).setNegativeButton("Cancel",null).show();
+ }
+ private void activation(){EditText input=new EditText(this);input.setHint("64-character private activation key");input.setInputType(android.text.InputType.TYPE_CLASS_TEXT|android.text.InputType.TYPE_TEXT_VARIATION_PASSWORD);input.setSaveEnabled(false);input.setSingleLine(true);
+  AlertDialog dialog=new AlertDialog.Builder(this).setTitle("Private source activation").setMessage("The key is used locally to decrypt the private profile. It is never sent to a server.").setView(input).setPositiveButton("Activate",null).setNegativeButton("Cancel",null).create();dialog.show();dialog.getWindow().addFlags(WindowManager.LayoutParams.FLAG_SECURE);
+  dialog.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener(v->{char[] pass=input.getText().toString().toCharArray();input.setText("");dialog.dismiss();toast("Activating locally");io.execute(()->{boolean ok=false;try{ok=PrivateProfile.activate(this,pass);}catch(Exception e){Logbook.error(this,"PROFILE_ACTIVATION_FAILED",e);}finally{Arrays.fill(pass,'\0');}boolean result=ok;Logbook.event(this,"PROFILE_ACTIVATION",result?"success":"failed");runOnUiThread(()->{if(!isDestroyed()){toast(result?"Private source activated":"Invalid key or activation failed");showSettings();}});});});
+ }
+ private void pick(){Intent i=new Intent(Intent.ACTION_OPEN_DOCUMENT_TREE).addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION|Intent.FLAG_GRANT_WRITE_URI_PERMISSION|Intent.FLAG_GRANT_PERSISTABLE_URI_PERMISSION|Intent.FLAG_GRANT_PREFIX_URI_PERMISSION);
+  i.putExtra(DocumentsContract.EXTRA_INITIAL_URI,Uri.parse("content://com.android.externalstorage.documents/document/primary%3ADownload"));try{startActivityForResult(i,PICK);}catch(Exception e){toast("Folder picker unavailable");}}
+ @Override protected void onActivityResult(int request,int result,Intent data){super.onActivityResult(request,result,data);if(request==PICK&&result==RESULT_OK&&data!=null){if(Folder.grant(this,data.getData(),data.getFlags())){Logbook.event(this,"FOLDER_GRANTED","exact folder");toast("Newspaper folder connected");if(pending!=null){String link=pending;pending=null;submit(link.isEmpty()?null:link);}else if(settings)showSettings();else home();}else toast("Select Internal storage > Download > Newspaper only.");}}
+ private void submit(String link){if(!Folder.ready(this)){pending=link==null?"":link;pick();return;}
+  if(link!=null&&SourceParser.pdfUrl(link)){new AlertDialog.Builder(this).setTitle("Which newspaper is this direct PDF?").setItems(Edition.NAMES,(d,w)->{DownloadWorker.now(this,link,Edition.CODES[w]);toast("Download queued");}).setNegativeButton("Cancel",null).show();return;}
+  if(Prefs.selected(this).isEmpty()){choose();return;}DownloadWorker.now(this,link,null);toast("Queued. You can leave the app.");}
+ private void toast(String s){Toast.makeText(this,s,Toast.LENGTH_LONG).show();}
+ @Override public void onDestroy(){handler.removeCallbacks(refresh);io.shutdownNow();super.onDestroy();}
 }

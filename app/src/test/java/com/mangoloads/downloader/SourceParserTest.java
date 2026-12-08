@@ -2,9 +2,8 @@ package com.mangoloads.downloader;
 import org.junit.Test;
 import static org.junit.Assert.*;
 public class SourceParserTest {
- @Test public void extractsUniqueLinks(){String page="https://epaperwala11.blogspot.com/2026/12/612.html";
- var entries=SourceParser.parse("<a href='https://devuploads.com/abc123def456'>Example paper</a><a href='https://devuploads.com/abc123def456'>duplicate</a><a href='https://bad.example/abc123def456'>Bad</a>",page);
- assertEquals(1,entries.size());assertEquals("Example paper",entries.get(0).name());}
- @Test public void rejectsLookalike(){assertFalse(SourceParser.daily("https://epaperwala11.blogspot.com.evil.example/2026/12/612.html"));assertNull(SourceParser.code("https://devuploads.com.evil.example/abc123def456"));assertFalse(SourceParser.https("http://example.org/p.pdf"));}
- @Test public void sanitizes(){assertFalse(SourceParser.safeName("../../paper").contains("/"));}
+ @Test public void recognizesCardsInsteadOfButtons(){String html="<div><h3>The Hindu</h3><a href='https://devuploads.com/abc'>Open</a></div><div><h3>The Indian Express</h3><a href='https://example.org/ie.pdf'>Open</a></div>";
+ var a=SourceParser.parse(html,"https://example.org/daily",false);assertEquals(2,a.size());assertEquals("TH",a.get(0).code());assertFalse(a.get(0).direct());assertEquals("IE",a.get(1).code());assertTrue(a.get(1).direct());}
+ @Test public void rejectsUnknownAndInsecure(){assertFalse(SourceParser.https("http://example.org/a.pdf"));assertEquals(0,SourceParser.parse("<a href='https://example.org/file.pdf'>Open</a>","https://example.org",false).size());}
+ @Test public void clipboard(){assertEquals("https://example.org/paper.pdf",SourceParser.firstUrl("Read https://example.org/paper.pdf."));}
 }

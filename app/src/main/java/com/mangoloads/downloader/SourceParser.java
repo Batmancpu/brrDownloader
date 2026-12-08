@@ -1,49 +1,39 @@
 package com.mangoloads.downloader;
-
 import java.net.URI;
 import java.util.*;
-import java.util.regex.*;
 import org.jsoup.Jsoup;
 import org.jsoup.nodes.*;
-
 final class SourceParser {
- static final String BLOG="epaperwala11.blogspot.com";
- record Entry(String name,String url) {}
- static boolean https(String value) {
-   try { URI u=URI.create(value); return "https".equalsIgnoreCase(u.getScheme()) && u.getHost()!=null && u.getUserInfo()==null && (u.getPort()==-1 || u.getPort()==443); }
-   catch(Exception e){return false;}
+ record Entry(String code,String url,boolean direct) {}
+ static boolean https(String value){try{URI u=URI.create(value);return "https".equalsIgnoreCase(u.getScheme())&&u.getHost()!=null&&u.getUserInfo()==null&&(u.getPort()==-1||u.getPort()==443);}catch(Exception e){return false;}}
+ static boolean pdfUrl(String value){try{return https(value)&&URI.create(value).getPath().toLowerCase(Locale.ROOT).endsWith(".pdf");}catch(Exception e){return false;}}
+ static boolean restrictedHost(String value){try{String h=URI.create(value).getHost();return h!=null&&(h.equalsIgnoreCase("devuploads.com")||h.toLowerCase(Locale.ROOT).endsWith(".devuploads.com"));}catch(Exception e){return false;}}
+ static boolean actionLabel(String text){String t=text.trim().toLowerCase(Locale.ROOT);return t.equals("open")||t.equals("download")||t.equals("download pdf")||t.equals("read")||t.equals("click here")||t.equals("pdf")||t.equals("link");}
+ static String publication(Element a){
+  String c=Edition.identify(a.text());if(c!=null)return c;
+  c=Edition.identify(a.attr("title")+" "+a.attr("aria-label"));if(c!=null)return c;
+  Element p=a.parent();
+  for(int depth=0;depth<5&&p!=null;depth++,p=p.parent()){
+   if(p.text().length()>900)break;
+   c=Edition.identify(p.text());if(c!=null)return c;
+   for(Element image:p.select("img[alt],img[title]")){c=Edition.identify(image.attr("alt")+" "+image.attr("title"));if(c!=null)return c;}
+   Element previous=p.previousElementSibling();
+   if(previous!=null&&previous.text().length()<130){c=Edition.identify(previous.text());if(c!=null)return c;}
+  }
+  return null;
  }
- static boolean daily(String s) {
-   try { URI u=URI.create(s); return https(s) && BLOG.equalsIgnoreCase(u.getHost()) && u.getPath().matches("/[0-9]{4}/[0-9]{2}/[^/]+[.]html"); }
-   catch(Exception e){return false;}
+ static List<Entry> parse(String html,String url,boolean official){
+  if(!https(url))throw new IllegalArgumentException("HTTPS required");
+  Document doc=Jsoup.parse(html,url);LinkedHashMap<String,Entry> out=new LinkedHashMap<>();
+  for(Element a:doc.select("a[href]")){
+   String u=a.absUrl("href");if(!https(u))continue;
+   boolean restricted=restrictedHost(u),direct=!restricted&&(pdfUrl(u)||(official&&(a.hasAttr("download")||"download".equalsIgnoreCase(a.text().trim()))));
+   if(!restricted&&!direct)continue;
+   String code=publication(a);if(code==null)continue;
+   Entry next=new Entry(code,u,direct);Entry old=out.get(code);
+   if(old==null||(!old.direct()&&direct))out.put(code,next);
+  }
+  return new ArrayList<>(out.values());
  }
- static String code(String s) {
-   try { URI u=URI.create(s); if(!https(s) || !("devuploads.com".equalsIgnoreCase(u.getHost()) || "www.devuploads.com".equalsIgnoreCase(u.getHost())))return null;
-     Matcher m=Pattern.compile("^/([a-zA-Z0-9]{12})(?:/[^/]*)?/?$").matcher(u.getPath());return m.matches()?m.group(1):null;
-   } catch(Exception e){return null;}
- }
- static List<Entry> parse(String html,String url){
-   if(!daily(url))throw new IllegalArgumentException("Unsupported source");
-   Document doc=Jsoup.parse(html,url);
-   LinkedHashMap<String,Entry> out=new LinkedHashMap<>();
-   for(Element a:doc.select("a[href]")){
-     String link=a.absUrl("href");String code=code(link);if(code==null)continue;
-     String name=a.text().trim();
-     if(name.isEmpty() || name.matches("(?i)(download|click here|download now|pdf|link|download pdf|download here)")){
-       Element p=a.parent();
-       for(int i=0;i<3 && p!=null;i++,p=p.parent()){
-         String t=p.text().replaceAll("(?i)download(?: now| pdf| here)?|click here","").trim();
-         if(!t.isEmpty() && t.length()<=100){name=t;break;}
-       }
-     }
-     if(name.isEmpty() || name.length()>100 || name.matches("(?i)download.*|click here"))name="Newspaper "+(out.size()+1);
-     out.putIfAbsent(code,new Entry(name,link));
-   }
-   return new ArrayList<>(out.values());
- }
- static String safeName(String s){
-   String v=s.replaceAll("[^\\p{L}\\p{N} ._-]","_").replaceAll("^[. ]+|[. ]+$","").trim();
-   if(v.isEmpty())v="Newspaper";
-   return v.substring(0,Math.min(100,v.length()));
- }
+ static String firstUrl(String text){if(text==null)return null;java.util.regex.Matcher m=java.util.regex.Pattern.compile("https://[^\\s<>]+").matcher(text);while(m.find()){String s=m.group().replaceAll("[),.;]+$","");if(https(s))return s;}return null;}
 }

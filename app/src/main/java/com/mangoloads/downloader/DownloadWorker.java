@@ -1,0 +1,119 @@
+package com.mangoloads.downloader;
+import android.content.*;
+import android.app.*;
+import android.content.pm.ServiceInfo;
+import android.os.*;
+import androidx.work.*;
+import java.io.*;
+import java.net.*;
+import java.time.*;
+import java.util.*;
+import java.util.concurrent.*;
+import java.util.concurrent.locks.ReentrantLock;
+import org.jsoup.Jsoup;
+import org.jsoup.nodes.Document;
+
+public class DownloadWorker extends Worker {
+ private static final String CHANNEL="downloads_v3";private static final int PROGRESS=303,FINAL=304;private static final long MAX=500L*1024*1024;
+ private static final ReentrantLock LOCK=new ReentrantLock();
+ private final Context c;private final long started=SystemClock.elapsedRealtime();private volatile HttpURLConnection active;
+ public DownloadWorker(Context context,WorkerParameters params){super(context,params);c=context.getApplicationContext();}
+ static Constraints constraints(Context c){return new Constraints.Builder().setRequiredNetworkType(Prefs.wifi(c)?NetworkType.UNMETERED:NetworkType.CONNECTED).build();}
+ static void schedule(Context c){WorkManager wm=WorkManager.getInstance(c);if(!Prefs.automatic(c)){wm.cancelUniqueWork("daily-v3");return;}
+  PeriodicWorkRequest r=new PeriodicWorkRequest.Builder(DownloadWorker.class,30,TimeUnit.MINUTES).setConstraints(constraints(c)).setInputData(new Data.Builder().putString("mode","daily").build()).build();wm.enqueueUniquePeriodicWork("daily-v3",ExistingPeriodicWorkPolicy.UPDATE,r);
+ }
+ static void now(Context c,String url,String paper){Data.Builder d=new Data.Builder().putString("mode","manual");if(url!=null)d.putString("link",url);if(paper!=null)d.putString("paper",paper);
+  OneTimeWorkRequest r=new OneTimeWorkRequest.Builder(DownloadWorker.class).setConstraints(constraints(c)).setInputData(d.build()).setBackoffCriteria(BackoffPolicy.EXPONENTIAL,30,TimeUnit.SECONDS).build();
+  WorkManager.getInstance(c).enqueueUniqueWork("manual-v3",ExistingWorkPolicy.KEEP,r);
+ }
+ @Override public Result doWork(){
+  if(!LOCK.tryLock())return Result.retry();boolean manual="manual".equals(getInputData().getString("mode"));
+  try{
+   LocalDate today=Edition.today();int hour=ZonedDateTime.now(Edition.ZONE).getHour();
+   if(!manual&&(!Prefs.automatic(c)||hour<Prefs.start(c)||hour>=Prefs.end(c)))return Result.success();
+   if(!Folder.ready(c)){Logbook.event(c,"FOLDER_REQUIRED","");if(manual)post(FINAL,"Choose your newspaper folder","Open Settings to grant access.",-1,false);return Result.success();}
+   if(Prefs.selected(c).isEmpty()&&getInputData().getString("paper")==null){post(FINAL,"Choose newspapers","Select your preferred publications in Settings.",-1,false);return Result.success();}
+   if(manual)try{setForegroundAsync(new ForegroundInfo(PROGRESS,notification("Checking newspapers","Preparing selected editions",-1,true),ServiceInfo.FOREGROUND_SERVICE_TYPE_DATA_SYNC)).get(10,TimeUnit.SECONDS);}catch(Exception e){Logbook.error(c,"FOREGROUND_UNAVAILABLE",e);}
+   Logbook.event(c,"WORK_START",(manual?"manual":"scheduled")+" "+today+" attempt="+getRunAttemptCount());
+   Set<String> selected=Prefs.selected(c);Set<String> saved=new HashSet<>();Set<String> attempted=new HashSet<>();
+   for(String paper:selected)if(already(today,paper))saved.add(paper);
+   String supplied=getInputData().getString("link"),manualPaper=getInputData().getString("paper");
+   if(supplied!=null&&manualPaper!=null){attempted.add(manualPaper);if(fetchPdf(today,manualPaper,"MAN",supplied))saved.add(manualPaper);}
+   else if(supplied!=null){
+    discover(supplied,today,"EPW",selected,saved,attempted,false);
+   }else{
+    PrivateProfile p=PrivateProfile.load(c);
+    if(p!=null&&saved.size()<selected.size()){discover(p.url(today),today,p.source,selected,saved,attempted,false);}
+    else if(p==null)Logbook.event(c,"PRIVATE_LOCKED","automatic source unavailable");
+    if(selected.contains("TP")&&!saved.contains("TP")&&!isStopped())discover("https://epaper.dailypioneer.com/",today,"OFF",Collections.singleton("TP"),saved,attempted,true);
+   }
+   for(String paper:selected)if(!saved.contains(paper)&&!attempted.contains(paper))QueueStore.set(c,today,paper,"NA","UNAVAILABLE","No qualified PDF source");
+   Logbook.event(c,"WORK_END","saved="+saved.size()+" attempted="+attempted.size());
+   if(manual||!saved.isEmpty())post(FINAL,"Newspaper results",saved.size()+" available in Newspaper folder; "+Math.max(0,selected.size()-saved.size())+" unavailable.",-1,false);
+   return Result.success();
+  }catch(Exception e){Logbook.error(c,"WORK_FAILURE",e);return getRunAttemptCount()<2?Result.retry():Result.failure();}
+  finally{HttpURLConnection a=active;if(a!=null)a.disconnect();active=null;LOCK.unlock();}
+ }
+ boolean already(LocalDate date,String code){for(String source:new String[]{"EPW","OFF","MAN"})try{android.net.Uri u=Folder.find(c,Edition.filename(date,code,source));if(u!=null){Folder.validateUri(c,u);QueueStore.set(c,date,code,source,"DONE","Existing verified PDF");return true;}}catch(Exception e){Logbook.error(c,"EXISTING_CHECK",e);}return false;}
+ private void discover(String url,LocalDate today,String source,Set<String> selected,Set<String> saved,Set<String> attempted,boolean official){
+  if(isStopped()||!SourceParser.https(url)||SourceParser.restrictedHost(url))return;
+  long t=SystemClock.elapsedRealtime();try{
+   org.jsoup.Connection.Response response=Jsoup.connect(url).timeout(20000).maxBodySize(2*1024*1024).followRedirects(false).ignoreHttpErrors(true).execute();
+   Logbook.event(c,"DISCOVERY_HTTP",source+" status="+response.statusCode()+" ms="+(SystemClock.elapsedRealtime()-t));
+   if(response.statusCode()!=200)return;
+   String html=response.body();Document doc=Jsoup.parse(html,url);LocalDate date=Edition.fromText(doc.title(),today);
+   if(date==null){for(org.jsoup.nodes.Element h:doc.select("h1,h2,h3,time")){date=Edition.fromText(h.text(),today);if(date!=null)break;}}
+   if(date==null&&official){date=Edition.fromText(doc.text(),today);}
+   if(date==null||!date.equals(today)){Logbook.event(c,"EDITION_MISMATCH",source+" expected="+today+" actual="+(date==null?"unknown":date.toString()));return;}
+   List<SourceParser.Entry> entries=SourceParser.parse(html,url,official);Logbook.event(c,"PARSER",source+" recognized="+entries.size());
+   for(SourceParser.Entry e:entries){if(isStopped()||!selected.contains(e.code())||saved.contains(e.code()))continue;attempted.add(e.code());
+    if(e.direct()){if(fetchPdf(date,e.code(),source,e.url()))saved.add(e.code());}
+    else QueueStore.set(c,date,e.code(),source,"ACTION_REQUIRED","Provider does not expose public direct PDF");
+   }
+  }catch(Exception e){Logbook.error(c,"DISCOVERY_FAILURE",e);}
+ }
+ private boolean fetchPdf(LocalDate date,String paper,String source,String url){
+  if(already(date,paper))return true;
+  if(SourceParser.restrictedHost(url)){QueueStore.set(c,date,paper,source,"ACTION_REQUIRED","Provider access required");return false;}
+  for(int attempt=1;attempt<=3&&!isStopped();attempt++){
+   File temp=null;HttpURLConnection h=null;
+   try{
+    QueueStore.set(c,date,paper,source,"DOWNLOADING","Attempt "+attempt);post(PROGRESS,"Downloading "+Edition.name(paper),"Preparing transfer",-1,true);
+    String u=url;for(int redirect=0;redirect<6;redirect++){
+     if(!SourceParser.https(u)||SourceParser.restrictedHost(u))throw new AccessException();
+     h=(HttpURLConnection)new URL(u).openConnection();active=h;h.setInstanceFollowRedirects(false);h.setConnectTimeout(20000);h.setReadTimeout(30000);h.setRequestProperty("Accept-Encoding","identity");
+     int status=h.getResponseCode();Logbook.event(c,"TRANSFER_HTTP",source+" "+paper+" status="+status+" redirect="+redirect);
+     if(status==200)break;
+     if(status>=300&&status<400){String location=h.getHeaderField("Location");h.disconnect();h=null;active=null;if(location==null)throw new IOException("redirect");u=URI.create(u).resolve(location).toString();continue;}
+     if(status==401||status==403)throw new AccessException();if(Edition.retryable(status)){long wait=0;String header=h.getHeaderField("Retry-After");if(header!=null)try{wait=Math.multiplyExact(Long.parseLong(header),1000);}catch(Exception e){wait=61000;}throw new RetryException(wait);}
+     throw new IOException("HTTP failure");
+    }
+    if(h==null)throw new IOException("redirect limit");
+    String mime=h.getContentType();long length=h.getContentLengthLong();if(length>MAX)throw new IOException("size limit");
+    if(mime!=null&&(mime.toLowerCase(Locale.ROOT).startsWith("text/")||mime.toLowerCase(Locale.ROOT).contains("html")))throw new AccessException();
+    temp=File.createTempFile("paper-",".part",c.getCacheDir());long bytes=0,last=0;try(InputStream in=h.getInputStream();OutputStream out=new FileOutputStream(temp)){
+     byte[] buffer=new byte[65536];int n;while((n=in.read(buffer))!=-1){if(isStopped()||SystemClock.elapsedRealtime()-started>8*60*1000L)throw new InterruptedIOException();bytes+=n;if(bytes>MAX)throw new IOException("size limit");out.write(buffer,0,n);
+      long now=SystemClock.elapsedRealtime();if(now-last>=1000){last=now;post(PROGRESS,"Downloading "+Edition.name(paper),(bytes/1024)+" KiB",length>0?(int)Math.min(100,bytes*100/length):-1,true);}
+     }
+    }
+    if(length>=0&&length!=bytes)throw new RetryException(0);
+    int pages=Folder.validate(temp);Logbook.event(c,"PDF_VALID",source+" "+paper+" bytes="+bytes+" expected="+length+" pages="+pages);
+    QueueStore.set(c,date,paper,source,"SAVING","PDF validated");Folder.publish(c,temp,Edition.filename(date,paper,source));
+    QueueStore.set(c,date,paper,source,"DONE","Pages "+pages+" bytes "+bytes);return true;
+   }catch(AccessException e){QueueStore.set(c,date,paper,source,"ACTION_REQUIRED","Public PDF unavailable");return false;}
+   catch(RetryException|SocketTimeoutException|UnknownHostException|ConnectException e){Logbook.error(c,"TRANSFER_RETRY",e);long delay=e instanceof RetryException?((RetryException)e).wait:0;if(attempt==3||delay>60000){QueueStore.set(c,date,paper,source,"RETRY_LATER","Temporary network or server failure");return false;}try{Thread.sleep(Math.max(delay,attempt*3000L));}catch(InterruptedException x){Thread.currentThread().interrupt();return false;}}
+   catch(Exception e){Logbook.error(c,"TRANSFER_FAILURE",e);QueueStore.set(c,date,paper,source,isStopped()?"INTERRUPTED":"FAILED",isStopped()?"Stopped by Android":"Transfer or PDF validation failed");return false;}
+   finally{if(h!=null)h.disconnect();active=null;if(temp!=null)temp.delete();}
+  }return false;
+ }
+ private static final class AccessException extends IOException{}
+ private static final class RetryException extends IOException{final long wait;RetryException(long wait){this.wait=wait;}}
+ private Notification notification(String title,String body,int p,boolean ongoing){
+  NotificationManager nm=c.getSystemService(NotificationManager.class);nm.createNotificationChannel(new NotificationChannel(CHANNEL,"Newspaper downloads",NotificationManager.IMPORTANCE_LOW));
+  PendingIntent open=PendingIntent.getActivity(c,0,new Intent(c,MainActivity.class),PendingIntent.FLAG_UPDATE_CURRENT|PendingIntent.FLAG_IMMUTABLE);
+  Notification.Builder n=new Notification.Builder(c,CHANNEL).setSmallIcon(ongoing?android.R.drawable.stat_sys_download:android.R.drawable.stat_sys_download_done).setContentTitle(title).setContentText(body).setStyle(new Notification.BigTextStyle().bigText(body)).setContentIntent(open).setOngoing(ongoing).setOnlyAlertOnce(true);
+  if(ongoing)n.setProgress(100,Math.max(0,p),p<0).addAction(new Notification.Action.Builder(null,"Cancel",WorkManager.getInstance(c).createCancelPendingIntent(getId())).build());return n.build();
+ }
+ private void post(int id,String title,String body,int p,boolean ongoing){if(Build.VERSION.SDK_INT<33||c.checkSelfPermission(android.Manifest.permission.POST_NOTIFICATIONS)==android.content.pm.PackageManager.PERMISSION_GRANTED)c.getSystemService(NotificationManager.class).notify(id,notification(title,body,p,ongoing));}
+ @Override public void onStopped(){HttpURLConnection h=active;if(h!=null)h.disconnect();c.getSystemService(NotificationManager.class).cancel(PROGRESS);super.onStopped();}
+}

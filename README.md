@@ -1,9 +1,11 @@
 # brrDownloader
 
-Android 10+ technical preview. Paste or share an ePaperWala daily page, select publications, confirm edition date and start an authorized download. Direct HTTPS PDF URLs are also supported. Background foreground-service transfers, persistent private queue/history, bounded retries, duplicate IDs, PDF verification, and scoped storage in Download/Newspapers. Resume/retry saved tasks in the app. Android may restart the service after process death; API keys are never persisted, so provider tasks need a new key after process death. Force stop and device restrictions cannot be overridden.
+Android 10+ technical preview. One-time publication preferences and a user-granted directory tree restricted to Internal storage / Download / Newspaper. Files are named DDMMYYYY_PUBLICATION_SOURCE.pdf. The app uses a generic source adapter and optional encrypted private profile; no plaintext private source template or activation key is present in the current source tree. The private profile decrypts locally, then is sealed using Android Keystore. The passphrase is not persisted or sent over the network.
 
-The DevUploads documented direct-link API requires an authorized API key. No key or authorized live fixture has been supplied; third-party file access and actual source-page parsing remain unverified. Browser fallback is available for ordinary interaction. No ad bypass, CAPTCHA solving or automated ad traffic. Only download authorized files.
+The private profile permits discovery only. No API credentials, ad-gate bypass, CAPTCHA solving, paywall circumvention or automated traffic to restricted file-hosting pages. Only use authorized PDF sources. The Pioneer official adapter is experimental; full-paper live retrieval has not been established. No substitute news articles or generated papers are treated as a newspaper.
 
-The temporary debug signing certificate may change across hosted runners. Uninstall 0.1.0 if Android rejects the update; PDFs in public Downloads remain. This is not yet a verified production application. Resume restarts a transfer from byte zero, not HTTP Range; no automatic reboot scheduling or device-level acceptance tests yet.
+Manual clipboard fallback, scheduled WorkManager checks, background user-initiated transfers, bounded retry, exact date/publication/source filenames, PDF signature and page-count validation, and local redacted diagnostics. Scheduled execution is approximate and subject to Android restrictions. No automatic byte-range resume, live physical-device acceptance test, alternate source qualification or guarantee of full-edition contents yet. The default schedule is 7 AM–noon India time, disabled until enabled in settings.
 
-Build: JDK 17, Gradle 8.9, SDK 35. gradle :app:testDebugUnitTest :app:lintDebug :app:assembleDebug
+Temporary signing; uninstall the older preview if the certificate differs. Existing files in Downloads are not deleted by the app. Folder access must be regranted after reinstall.
+
+Build JDK 17, Gradle 8.9, SDK 35: gradle :app:testDebugUnitTest :app:lintDebug :app:assembleDebug.

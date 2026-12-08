@@ -11,3 +11,5 @@ Temporary signing; uninstall the older preview if the certificate differs. Exist
 Build JDK 17, Gradle 8.9, SDK 35: gradle :app:testDebugUnitTest :app:lintDebug :app:assembleDebug.
 
 0.4.0 improves local activation with independent cipher instances, authenticated readback, clipboard entry and synthetic crypto tests. Activation enables discovery only. Device-level acceptance remains pending.
+
+0.5.0: For a blocked provider, use Continue in browser and complete the normal download yourself. Save or move the resulting authorized PDF to Download/Newspaper, then optionally use Import PDF from Newspaper folder to verify and create a standardized named copy. No further storage permission is requested; the original remains unchanged. Browser and source-link metadata are sealed locally, not included in diagnostics. Automatic download is for supported public PDFs only.

@@ -6,6 +6,9 @@ import org.jsoup.nodes.*;
 final class SourceParser {
  record Entry(String code,String url,boolean direct) {}
  static boolean https(String value){try{URI u=URI.create(value);return "https".equalsIgnoreCase(u.getScheme())&&u.getHost()!=null&&u.getUserInfo()==null&&(u.getPort()==-1||u.getPort()==443);}catch(Exception e){return false;}}
+ static boolean sameOrigin(String first,String second){
+  try{return https(first)&&https(second)&&URI.create(first).getHost().equalsIgnoreCase(URI.create(second).getHost());}catch(Exception e){return false;}
+ }
  static boolean pdfUrl(String value){try{return https(value)&&URI.create(value).getPath().toLowerCase(Locale.ROOT).endsWith(".pdf");}catch(Exception e){return false;}}
  static boolean restrictedHost(String value){try{String h=URI.create(value).getHost();return h!=null&&(h.equalsIgnoreCase("devuploads.com")||h.toLowerCase(Locale.ROOT).endsWith(".devuploads.com"));}catch(Exception e){return false;}}
  static boolean actionLabel(String text){String t=text.trim().toLowerCase(Locale.ROOT);return t.equals("open")||t.equals("download")||t.equals("download pdf")||t.equals("read")||t.equals("click here")||t.equals("pdf")||t.equals("link");}

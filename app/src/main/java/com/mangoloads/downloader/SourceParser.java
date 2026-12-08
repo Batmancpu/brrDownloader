@@ -29,7 +29,7 @@ final class SourceParser {
    String u=a.absUrl("href");if(!https(u))continue;
    boolean restricted=restrictedHost(u),direct=!restricted&&(pdfUrl(u)||(official&&(a.hasAttr("download")||"download".equalsIgnoreCase(a.text().trim()))));
    if(!restricted&&!direct)continue;
-   String code=publication(a);if(code==null)continue;
+   String code=publication(a);if(official){code=null;Element card=a.parent();for(int depth=0;depth<4&&card!=null;depth++,card=card.parent()){String s=card.text();if(s.length()>250||s.toLowerCase(Locale.ROOT).contains("lucknow"))break;if(java.util.regex.Pattern.compile("(?i)\\bDelhi\\b").matcher(s).find()){code="TP";break;}}}if(code==null)continue;
    Entry next=new Entry(code,u,direct);Entry old=out.get(code);
    if(old==null||(!old.direct()&&direct))out.put(code,next);
   }

@@ -3,6 +3,7 @@ import android.content.*;
 import android.app.*;
 import android.content.pm.ServiceInfo;
 import android.os.*;
+import android.os.SystemClock;
 import androidx.work.*;
 import java.io.*;
 import java.net.*;
@@ -49,10 +50,10 @@ public class DownloadWorker extends Worker {
    }
    for(String paper:selected)if(!saved.contains(paper)&&!attempted.contains(paper))QueueStore.set(c,today,paper,"NA","UNAVAILABLE","No qualified PDF source");
    Logbook.event(c,"WORK_END","saved="+saved.size()+" attempted="+attempted.size());
-   if(manual||!saved.isEmpty())post(FINAL,"Newspaper results",saved.size()+" available in Newspaper folder; "+Math.max(0,selected.size()-saved.size())+" unavailable.",-1,false);
+   if(manual||!attempted.isEmpty())post(FINAL,"Newspaper results",saved.size()+" available in Newspaper folder; "+Math.max(0,selected.size()-saved.size())+" unavailable.",-1,false);
    return Result.success();
   }catch(Exception e){Logbook.error(c,"WORK_FAILURE",e);return getRunAttemptCount()<2?Result.retry():Result.failure();}
-  finally{HttpURLConnection a=active;if(a!=null)a.disconnect();active=null;LOCK.unlock();}
+  finally{HttpURLConnection a=active;if(a!=null)a.disconnect();active=null;c.getSystemService(NotificationManager.class).cancel(PROGRESS);LOCK.unlock();}
  }
  boolean already(LocalDate date,String code){for(String source:new String[]{"EPW","OFF","MAN"})try{android.net.Uri u=Folder.find(c,Edition.filename(date,code,source));if(u!=null){Folder.validateUri(c,u);QueueStore.set(c,date,code,source,"DONE","Existing verified PDF");return true;}}catch(Exception e){Logbook.error(c,"EXISTING_CHECK",e);}return false;}
  private void discover(String url,LocalDate today,String source,Set<String> selected,Set<String> saved,Set<String> attempted,boolean official){

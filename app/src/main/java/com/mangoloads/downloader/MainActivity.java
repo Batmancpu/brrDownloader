@@ -29,7 +29,7 @@ public class MainActivity extends Activity {
  private int dp(int n){return (int)(n*getResources().getDisplayMetrics().density);}
  private void layout(String heading){
   ScrollView scroll=new ScrollView(this);root=new LinearLayout(this);root.setOrientation(LinearLayout.VERTICAL);root.setPadding(dp(22),dp(28),dp(22),dp(28));scroll.setFillViewport(true);scroll.addView(root);setContentView(scroll);
-  root.setOnApplyWindowInsetsListener((v,insets)->{android.graphics.Insets bars=insets.getInsets(android.view.WindowInsets.Type.systemBars());v.setPadding(dp(22)+bars.left,dp(28)+bars.top,dp(22)+bars.right,dp(28)+bars.bottom);return insets;});
+  if(Build.VERSION.SDK_INT>=30)root.setOnApplyWindowInsetsListener((v,insets)->{android.graphics.Insets bars=insets.getInsets(android.view.WindowInsets.Type.systemBars());v.setPadding(dp(22)+bars.left,dp(28)+bars.top,dp(22)+bars.right,dp(28)+bars.bottom);return insets;});
   label(heading,30,true);
  }
  private TextView label(String s,int size,boolean bold){TextView t=new TextView(this);t.setText(s);t.setTextSize(size);if(bold)t.setTypeface(Typeface.DEFAULT,Typeface.BOLD);LinearLayout.LayoutParams p=new LinearLayout.LayoutParams(-1,-2);p.bottomMargin=dp(12);root.addView(t,p);return t;}
@@ -51,7 +51,7 @@ public class MainActivity extends Activity {
  private void choose(){Set<String> current=Prefs.selected(this);boolean[] selected=new boolean[Edition.CODES.length];for(int i=0;i<selected.length;i++)selected[i]=current.contains(Edition.CODES[i]);
   new AlertDialog.Builder(this).setTitle("Preferred newspapers").setMultiChoiceItems(Edition.NAMES,selected,(d,i,on)->selected[i]=on).setPositiveButton("Save",(d,w)->{Set<String> out=new HashSet<>();for(int i=0;i<selected.length;i++)if(selected[i])out.add(Edition.CODES[i]);Prefs.select(this,out);toast("Preferences saved");}).setNegativeButton("Cancel",null).show();
  }
- private void activation(){EditText input=new EditText(this);input.setHint("64-character private activation key");input.setInputType(android.text.InputType.TYPE_CLASS_TEXT|android.text.InputType.TYPE_TEXT_VARIATION_PASSWORD);input.setSaveEnabled(false);input.setSingleLine(true);
+ private void activation(){EditText input=new EditText(this);input.setHint("64-character private activation key");input.setInputType(android.text.InputType.TYPE_CLASS_TEXT|android.text.InputType.TYPE_TEXT_VARIATION_PASSWORD);input.setSaveEnabled(false);input.setImportantForAutofill(View.IMPORTANT_FOR_AUTOFILL_NO);input.setImeOptions(android.view.inputmethod.EditorInfo.IME_FLAG_NO_PERSONALIZED_LEARNING);input.setSingleLine(true);
   AlertDialog dialog=new AlertDialog.Builder(this).setTitle("Private source activation").setMessage("The key is used locally to decrypt the private profile. It is never sent to a server.").setView(input).setPositiveButton("Activate",null).setNegativeButton("Cancel",null).create();dialog.show();dialog.getWindow().addFlags(WindowManager.LayoutParams.FLAG_SECURE);
   dialog.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener(v->{char[] pass=input.getText().toString().toCharArray();input.setText("");dialog.dismiss();toast("Activating locally");io.execute(()->{boolean ok=false;try{ok=PrivateProfile.activate(this,pass);}catch(Exception e){Logbook.error(this,"PROFILE_ACTIVATION_FAILED",e);}finally{Arrays.fill(pass,'\0');}boolean result=ok;Logbook.event(this,"PROFILE_ACTIVATION",result?"success":"failed");runOnUiThread(()->{if(!isDestroyed()){toast(result?"Private source activated":"Invalid key or activation failed");showSettings();}});});});
  }

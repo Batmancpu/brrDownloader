@@ -43,8 +43,10 @@ public class DownloadWorker extends Worker {
    else if(supplied!=null){
     discover(supplied,today,"EPW",selected,saved,attempted,false);
    }else{
+    for(String code:new String[]{"JL","EAT"})if(selected.contains(code)&&!saved.contains(code)&&!isStopped()){attempted.add(code);if(officialPdf(today,code))saved.add(code);}
     PrivateProfile p=PrivateProfile.load(c);
-    if(p!=null&&saved.size()<selected.size()){discover(p.url(today),today,p.source,selected,saved,attempted,false);}
+    Set<String> privateSelected=new HashSet<>(selected);privateSelected.remove("JL");privateSelected.remove("EAT");privateSelected.removeAll(saved);
+    if(p!=null&&!privateSelected.isEmpty()){discover(p.url(today),today,p.source,privateSelected,saved,attempted,false);}
     else if(p==null)Logbook.event(c,"PRIVATE_LOCKED","automatic source unavailable");
     if(selected.contains("TP")&&!saved.contains("TP")&&!isStopped())discover("https://epaper.dailypioneer.com/",today,"OFF",Collections.singleton("TP"),saved,attempted,true);
    }
@@ -56,6 +58,19 @@ public class DownloadWorker extends Worker {
   finally{HttpURLConnection a=active;if(a!=null)a.disconnect();active=null;c.getSystemService(NotificationManager.class).cancel(PROGRESS);LOCK.unlock();}
  }
  boolean already(LocalDate date,String code){for(String source:new String[]{"EPW","OFF","MAN"})try{android.net.Uri u=Folder.find(c,Edition.filename(date,code,source));if(u!=null){Folder.validateUri(c,u);QueueStore.set(c,date,code,source,"DONE","Existing verified PDF");return true;}}catch(Exception e){Logbook.error(c,"EXISTING_CHECK",e);}return false;}
+ private boolean officialPdf(LocalDate date,String code){
+  String url=OfficialProvider.editionUrl(code,date);if(url==null)return false;
+  try{
+   QueueStore.set(c,date,code,"OFF","CHECKING","Checking dated publisher edition");
+   org.jsoup.Connection.Response r=Jsoup.connect(url).timeout(20000).maxBodySize(2*1024*1024).followRedirects(false).ignoreHttpErrors(true).execute();
+   Logbook.event(c,"OFFICIAL_DISCOVERY",code+" status="+r.statusCode());
+   if(r.statusCode()!=200){QueueStore.set(c,date,code,"OFF",r.statusCode()==401||r.statusCode()==403?"ACTION_REQUIRED":"UNAVAILABLE","Publisher response "+r.statusCode());return false;}
+   OfficialProvider.Candidate candidate=OfficialProvider.parse(code,date,r.body());
+   if(candidate==null){QueueStore.set(c,date,code,"OFF","UNAVAILABLE","No matching dated full-PDF link");return false;}
+   Logbook.event(c,"OFFICIAL_PDF_LINK",code+" expectedPages="+candidate.expectedPages());
+   return fetchPdf(date,code,"OFF",candidate.url(),candidate.expectedPages(),true);
+  }catch(Exception e){Logbook.error(c,"OFFICIAL_DISCOVERY_FAILED",e);QueueStore.set(c,date,code,"OFF","RETRY_LATER","Publisher check failed");return false;}
+ }
  private void discover(String url,LocalDate today,String source,Set<String> selected,Set<String> saved,Set<String> attempted,boolean official){
   if(isStopped()||!SourceParser.https(url))return;if(SourceParser.restrictedHost(url)){BrowserQueue.put(c,today,"LIST",url);return;}
   long t=SystemClock.elapsedRealtime();try{
@@ -78,7 +93,8 @@ public class DownloadWorker extends Worker {
    if(entries.isEmpty())BrowserQueue.put(c,today,"LIST",url);
   }catch(Exception e){Logbook.error(c,"DISCOVERY_FAILURE",e);}
  }
- private boolean fetchPdf(LocalDate date,String paper,String source,String url){
+ private boolean fetchPdf(LocalDate date,String paper,String source,String url){return fetchPdf(date,paper,source,url,0,false);}
+ private boolean fetchPdf(LocalDate date,String paper,String source,String url,int expectedPages,boolean publisherBound){
   if(already(date,paper))return true;
   if(SourceParser.restrictedHost(url)){BrowserQueue.put(c,date,paper,url);QueueStore.set(c,date,paper,source,"ACTION_REQUIRED","Continue in browser");return false;}
   for(int attempt=1;attempt<=3&&!isStopped();attempt++){
@@ -86,7 +102,7 @@ public class DownloadWorker extends Worker {
    try{
     QueueStore.set(c,date,paper,source,"DOWNLOADING","Attempt "+attempt);post(PROGRESS,"Downloading "+Edition.name(paper),"Preparing transfer",-1,true);
     String u=url;for(int redirect=0;redirect<6;redirect++){
-     if(!SourceParser.https(u)||SourceParser.restrictedHost(u))throw new AccessException();
+     if(!SourceParser.https(u)||SourceParser.restrictedHost(u)||(publisherBound&&!OfficialProvider.pdfAllowed(paper,u)))throw new AccessException();
      h=(HttpURLConnection)new URL(u).openConnection();active=h;h.setInstanceFollowRedirects(false);h.setConnectTimeout(20000);h.setReadTimeout(30000);h.setRequestProperty("Accept-Encoding","identity");
      int status=h.getResponseCode();Logbook.event(c,"TRANSFER_HTTP",source+" "+paper+" status="+status+" redirect="+redirect);
      if(status==200)break;
@@ -103,10 +119,10 @@ public class DownloadWorker extends Worker {
      }
     }
     if(length>=0&&length!=bytes)throw new RetryException(0);if(isStopped())throw new InterruptedIOException();
-    int pages=Folder.validate(temp);Logbook.event(c,"PDF_VALID",source+" "+paper+" bytes="+bytes+" expected="+length+" pages="+pages);
+    int pages=Folder.validate(temp);if(expectedPages>0&&pages!=expectedPages)throw new IOException("Edition page count mismatch");Logbook.event(c,"PDF_VALID",source+" "+paper+" bytes="+bytes+" expected="+length+" pages="+pages);
     QueueStore.set(c,date,paper,source,"SAVING","PDF validated");Folder.publish(c,temp,Edition.filename(date,paper,source));Logbook.event(c,"FILE_SAVED",source+" "+paper+" pages="+pages);
     QueueStore.set(c,date,paper,source,"DONE","Pages "+pages+" bytes "+bytes);BrowserQueue.remove(c,date,paper);return true;
-   }catch(AccessException e){BrowserQueue.put(c,date,paper,url);QueueStore.set(c,date,paper,source,"ACTION_REQUIRED","Continue in browser");return false;}
+   }catch(AccessException e){if(!publisherBound)BrowserQueue.put(c,date,paper,url);QueueStore.set(c,date,paper,source,"ACTION_REQUIRED",publisherBound?"Publisher PDF unavailable":"Continue in browser");return false;}
    catch(RetryException|SocketTimeoutException|UnknownHostException|ConnectException e){Logbook.error(c,"TRANSFER_RETRY",e);long delay=e instanceof RetryException?((RetryException)e).wait:0;if(attempt==3||delay>60000){QueueStore.set(c,date,paper,source,"RETRY_LATER","Temporary network or server failure");return false;}try{Thread.sleep(Math.max(delay,attempt*3000L));}catch(InterruptedException x){Thread.currentThread().interrupt();return false;}}
    catch(Exception e){Logbook.error(c,"TRANSFER_FAILURE",e);QueueStore.set(c,date,paper,source,isStopped()?"INTERRUPTED":"FAILED",isStopped()?"Stopped by Android":"Transfer or PDF validation failed");return false;}
    finally{if(h!=null)h.disconnect();active=null;if(temp!=null)temp.delete();}

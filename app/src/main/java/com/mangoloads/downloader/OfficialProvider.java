@@ -21,13 +21,18 @@ final class OfficialProvider {
   String origin=origin(code);if(origin==null||!SourceParser.sameOrigin(origin,url))return false;
   try{return URI.create(url).getPath().matches("/files/[A-Za-z0-9_-]+/v[0-9]+/edition\\.pdf");}catch(Exception e){return false;}
  }
+ private static boolean titleMatches(String title,String expectedDate){
+  // The same publisher can rotate its title to a different date at midnight.
+  String normalized=title.replaceAll("[\\s\\p{Z}]+"," ");
+  return java.util.regex.Pattern.compile("(?i)(?<![0-9])"+java.util.regex.Pattern.quote(expectedDate)+"(?![0-9])").matcher(normalized).find();
+ }
  static Candidate parse(String code,LocalDate date,String html){
   String base=editionUrl(code,date);if(base==null)return null;
   Document doc=Jsoup.parse(html,base);
   String expectedDate=date.format(DateTimeFormatter.ofPattern("d MMMM uuuu",Locale.ENGLISH));
   String title=doc.title()+" "+doc.select("h1").text();
   String name="JL".equals(code)?"journey line":"early times";
-  if(!title.toLowerCase(Locale.ROOT).contains(name)||!title.toLowerCase(Locale.ROOT).contains(expectedDate.toLowerCase(Locale.ROOT)))return null;
+  if(!title.toLowerCase(Locale.ROOT).contains(name)||!titleMatches(title,expectedDate))return null;
   for(Element a:doc.select("a[href]")){
    String label=a.text().trim().toLowerCase(Locale.ROOT);
    if(!label.equals("download the pdf")&&!label.equals("download pdf"))continue;

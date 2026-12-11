@@ -10,6 +10,9 @@ final class SourceParser {
   try{return https(first)&&https(second)&&URI.create(first).getHost().equalsIgnoreCase(URI.create(second).getHost());}catch(Exception e){return false;}
  }
  static boolean pdfUrl(String value){try{return https(value)&&URI.create(value).getPath().toLowerCase(Locale.ROOT).endsWith(".pdf");}catch(Exception e){return false;}}
+ static boolean officialHinduHost(String value){
+  try{String h=URI.create(value).getHost().toLowerCase(Locale.ROOT);return h.equals("thehindu.com")||h.endsWith(".thehindu.com");}catch(Exception e){return false;}
+ }
  static boolean restrictedHost(String value){try{String h=URI.create(value).getHost();return h!=null&&(h.equalsIgnoreCase("devuploads.com")||h.toLowerCase(Locale.ROOT).endsWith(".devuploads.com"));}catch(Exception e){return false;}}
  static boolean actionLabel(String text){String t=text.trim().toLowerCase(Locale.ROOT);return t.equals("open")||t.equals("download")||t.equals("download pdf")||t.equals("read")||t.equals("click here")||t.equals("pdf")||t.equals("link");}
  static String publication(Element a){

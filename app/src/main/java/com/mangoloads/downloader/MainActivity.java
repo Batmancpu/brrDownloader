@@ -19,26 +19,84 @@ public class MainActivity extends Activity {
  private LinearLayout root;private TextView history,subtitle;
  private final Handler handler=new Handler(Looper.getMainLooper());
  private final ExecutorService io=Executors.newSingleThreadExecutor();
- private boolean settings=false;private String pending;private java.time.LocalDate pendingDate;private boolean activationRunning;
- private final Runnable refresh=new Runnable(){public void run(){if(!settings&&history!=null){String h=QueueStore.summary(MainActivity.this,20);if(!h.contentEquals(history.getText()))history.setText(h);String s="Today · "+Edition.today()+"\n"+(Folder.ready(MainActivity.this)?"Newspaper folder connected":"Choose Download/Newspaper to begin")+" · "+(Prefs.automatic(MainActivity.this)?"Automatic checks on":"Automatic checks off");if(!s.contentEquals(subtitle.getText()))subtitle.setText(s);}handler.postDelayed(this,2000);}};
+ private boolean settings=false;private String pending;private java.time.LocalDate pendingDate;private Uri pendingShare;private boolean activationRunning;
+ private final Runnable refresh=new Runnable(){public void run(){if(!settings&&history!=null){String h=QueueStore.summary(MainActivity.this,20);if(!h.contentEquals(history.getText()))history.setText(h);String s=homeStatus();if(!s.contentEquals(subtitle.getText()))subtitle.setText(s);}handler.postDelayed(this,2000);}};
  @Override public void onCreate(Bundle b){super.onCreate(b);home();if(b==null)accept(getIntent());}
  @Override protected void onResume(){super.onResume();handler.removeCallbacks(refresh);handler.post(refresh);}
  @Override protected void onPause(){handler.removeCallbacks(refresh);super.onPause();}
  @Override protected void onNewIntent(Intent i){super.onNewIntent(i);accept(i);}
- private void accept(Intent i){if(Intent.ACTION_SEND.equals(i.getAction())){String link=SourceParser.firstUrl(i.getStringExtra(Intent.EXTRA_TEXT));if(link!=null)submit(link);}}
+ private void accept(Intent i){
+  if(!Intent.ACTION_SEND.equals(i.getAction()))return;
+  if("application/pdf".equalsIgnoreCase(i.getType())){
+   Uri uri=Build.VERSION.SDK_INT>=33?i.getParcelableExtra(Intent.EXTRA_STREAM,Uri.class):i.getParcelableExtra(Intent.EXTRA_STREAM);
+   if(uri==null&&i.getClipData()!=null&&i.getClipData().getItemCount()==1)uri=i.getClipData().getItemAt(0).getUri();
+   if(uri==null||!"content".equals(uri.getScheme())||checkUriPermission(uri,android.os.Process.myPid(),android.os.Process.myUid(),Intent.FLAG_GRANT_READ_URI_PERMISSION)!=PackageManager.PERMISSION_GRANTED){toast("Share a readable PDF file.");return;}
+   if(!Folder.ready(this)){pendingShare=uri;pick();}else chooseImport(new Folder.Existing("Shared PDF",uri));
+   return;
+  }
+  String link=SourceParser.firstUrl(i.getStringExtra(Intent.EXTRA_TEXT));
+  if(link!=null)new AlertDialog.Builder(this).setTitle("Check this shared newspaper link?").setMessage("Use only a link you’re authorized to download.").setPositiveButton("Check",(d,w)->submit(link)).setNegativeButton("Cancel",null).show();
+ }
  private int dp(int n){return (int)(n*getResources().getDisplayMetrics().density);}
  private void layout(String heading){
   ScrollView scroll=new ScrollView(this);root=new LinearLayout(this);root.setOrientation(LinearLayout.VERTICAL);root.setPadding(dp(22),dp(28),dp(22),dp(28));scroll.setFillViewport(true);scroll.addView(root);setContentView(scroll);
   if(Build.VERSION.SDK_INT>=30)root.setOnApplyWindowInsetsListener((v,insets)->{android.graphics.Insets bars=insets.getInsets(android.view.WindowInsets.Type.systemBars());v.setPadding(dp(22)+bars.left,dp(28)+bars.top,dp(22)+bars.right,dp(28)+bars.bottom);return insets;});
-  label(heading,30,true);
+  if(!settings){
+   boolean dark=(getResources().getConfiguration().uiMode & android.content.res.Configuration.UI_MODE_NIGHT_MASK)==android.content.res.Configuration.UI_MODE_NIGHT_YES;
+   scroll.setBackground(new GradientDrawable(GradientDrawable.Orientation.TL_BR,dark?new int[]{0xff101424,0xff162445,0xff091222}:new int[]{0xff18345f,0xff305b92,0xff142d53}));
+  }
+  if(Build.VERSION.SDK_INT>=35){
+   WindowInsetsController controller=getWindow().getInsetsController();
+   if(controller!=null){
+    boolean light=settings&&(getResources().getConfiguration().uiMode & android.content.res.Configuration.UI_MODE_NIGHT_MASK)!=android.content.res.Configuration.UI_MODE_NIGHT_YES;
+    int flags=WindowInsetsController.APPEARANCE_LIGHT_STATUS_BARS|WindowInsetsController.APPEARANCE_LIGHT_NAVIGATION_BARS;
+    controller.setSystemBarsAppearance(light?flags:0,flags);
+   }
+  }
+  label(heading,settings?30:17,true).setAccessibilityHeading(true);
   if(android.animation.ValueAnimator.areAnimatorsEnabled()){root.setAlpha(0.65f);root.setTranslationY(dp(6));root.animate().alpha(1f).translationY(0f).setDuration(180).setInterpolator(new android.view.animation.DecelerateInterpolator()).start();}
  }
- private TextView label(String s,int size,boolean bold){TextView t=new TextView(this);t.setText(s);t.setTextSize(size);if(bold)t.setTypeface(Typeface.DEFAULT,Typeface.BOLD);LinearLayout.LayoutParams p=new LinearLayout.LayoutParams(-1,-2);p.bottomMargin=dp(12);root.addView(t,p);return t;}
- private void button(String title,boolean primary,Runnable run){Button b=new Button(this);b.setText(title);b.setAllCaps(false);b.setTextSize(16);LinearLayout.LayoutParams p=new LinearLayout.LayoutParams(-1,dp(56));p.bottomMargin=dp(10);root.addView(b,p);boolean dark=(getResources().getConfiguration().uiMode & android.content.res.Configuration.UI_MODE_NIGHT_MASK)==android.content.res.Configuration.UI_MODE_NIGHT_YES;GradientDrawable bg=new GradientDrawable();bg.setColor(primary?0xff2563eb:(dark?0xff252932:0xffe8edf5));bg.setCornerRadius(dp(18));b.setBackground(new android.graphics.drawable.RippleDrawable(android.content.res.ColorStateList.valueOf(primary?0x33ffffff:0x332563eb),bg,null));b.setTextColor(primary?Color.WHITE:(dark?0xffe5eafa:0xff17243b));b.setOnClickListener(v->run.run());}
- private void home(){settings=false;layout("brrDownloader");subtitle=label("",15,false);subtitle.setText("Today · "+Edition.today());button("Download today's newspapers",true,()->submit(null));button("Paste & download",false,()->{ClipboardManager cm=(ClipboardManager)getSystemService(CLIPBOARD_SERVICE);ClipData clip=cm.getPrimaryClip();String link=clip==null||clip.getItemCount()==0?null:SourceParser.firstUrl(clip.getItemAt(0).getText()==null?null:clip.getItemAt(0).getText().toString());if(link==null)toast("Copy a valid HTTPS newspaper link first.");else submit(link);});
-  label("Automatic PDF sources: Journey Line and Early Times. The Hindu and Indian Express can be imported from authorized PDFs.",14,false);button("Open saved newspapers",false,this::openSaved);button("Choose an earlier date",false,this::chooseDate);button("Settings",false,this::showSettings);
+ private TextView label(String s,int size,boolean bold){TextView t=new TextView(this);t.setText(s);t.setTextSize(size);if(!settings)t.setTextColor(Color.WHITE);if(bold)t.setTypeface(Typeface.DEFAULT,Typeface.BOLD);LinearLayout.LayoutParams p=new LinearLayout.LayoutParams(-1,-2);p.bottomMargin=dp(12);root.addView(t,p);return t;}
+ private void button(String title,boolean primary,Runnable run){Button b=new Button(this);b.setText(title);b.setAllCaps(false);b.setTextSize(16);LinearLayout.LayoutParams p=new LinearLayout.LayoutParams(-1,-2);b.setMinHeight(dp(!settings&&primary?74:56));b.setPadding(dp(14),dp(10),dp(14),dp(10));p.bottomMargin=dp(10);root.addView(b,p);boolean dark=(getResources().getConfiguration().uiMode & android.content.res.Configuration.UI_MODE_NIGHT_MASK)==android.content.res.Configuration.UI_MODE_NIGHT_YES;GradientDrawable bg=new GradientDrawable();bg.setColor(!settings?(primary?0xffeef5ff:0xff264973):(primary?0xff2563eb:(dark?0xff252932:0xffe8edf5)));bg.setCornerRadius(dp(18));b.setBackground(new android.graphics.drawable.RippleDrawable(android.content.res.ColorStateList.valueOf(!settings&&primary?0x332563eb:0x33ffffff),bg,null));b.setTextColor(!settings?(primary?0xff102749:Color.WHITE):(primary?Color.WHITE:(dark?0xffe5eafa:0xff17243b)));if(!settings&&primary){b.setTextSize(19);b.setTypeface(Typeface.DEFAULT,Typeface.BOLD);}b.setOnClickListener(v->run.run());}
+ private void home(){
+  settings=false;layout("brrDownloader");
+  String date=Edition.today().format(java.time.format.DateTimeFormatter.ofPattern("EEEE, d MMMM",Locale.ENGLISH));
+  TextView mast=label("MORNING EDITION",12,true);mast.setLetterSpacing(.16f);mast.setTextColor(0xffd3e7ff);
+  TextView day=label(date,31,true);day.setAccessibilityHeading(true);
+  label("Download once. Read offline.",16,false).setTextColor(0xffe3eeff);
+  button("Download today's newspapers",true,()->submit(null));
+  LinearLayout edition=homeCard();
+  label("The Hindu · Source needed",17,true).setAccessibilityHeading(true);
+  label("No automatic source is connected. Import an authorized PDF in Settings, or share one to brrDownloader.",14,false).setTextColor(0xffe3eeff);
+  root=edition;
+  LinearLayout card=homeCard();
+  TextView h=label("Your newspaper folder",18,true);h.setAccessibilityHeading(true);
+  subtitle=label(homeStatus(),14,false);subtitle.setTextColor(0xffe3eeff);
   if(!Folder.ready(this))button("Connect Newspaper folder",false,this::pick);
-  label("Download history",20,true);history=label(QueueStore.summary(this,20),14,false);
+  button("Open saved newspapers",false,this::openSaved);
+  root=card;
+  button("Paste & download",false,this::pasteLink);
+  button("Choose an earlier date",false,this::chooseDate);
+  button("Settings",false,this::showSettings);
+  LinearLayout updates=homeCard();
+  label("Download history",18,true).setAccessibilityHeading(true);
+  history=label(QueueStore.summary(this,20),14,false);history.setTextColor(0xffe3eeff);
+  root=updates;
+ }
+ private String homeStatus(){
+  return (Folder.ready(this)?"Download/Newspaper connected":"Connect Download/Newspaper once")+"\n"+(Prefs.automatic(this)?"Morning checks on":"Morning checks off");
+ }
+ private LinearLayout homeCard(){
+  LinearLayout parent=root, card=new LinearLayout(this);card.setOrientation(LinearLayout.VERTICAL);
+  card.setPadding(dp(16),dp(14),dp(16),dp(4));
+  GradientDrawable bg=new GradientDrawable();bg.setColor(0x30264d84);bg.setCornerRadius(dp(24));bg.setStroke(dp(1),0x50b6d3ff);card.setBackground(bg);
+  LinearLayout.LayoutParams lp=new LinearLayout.LayoutParams(-1,-2);lp.topMargin=dp(8);lp.bottomMargin=dp(14);parent.addView(card,lp);root=card;return parent;
+ }
+ private void pasteLink(){
+  ClipboardManager cm=(ClipboardManager)getSystemService(CLIPBOARD_SERVICE);ClipData clip=cm.getPrimaryClip();
+  CharSequence raw=clip==null||clip.getItemCount()==0?null:clip.getItemAt(0).getText();
+  String link=SourceParser.firstUrl(raw==null?null:raw.toString());
+  if(link==null)toast("Copy a valid HTTPS newspaper link first.");else submit(link);
  }
  private void showSettings(){settings=true;layout("Settings");button("Back to downloads",false,this::home);button("Enable download notifications",false,this::enableNotifications);button("Import an existing PDF",false,this::importPdf);button("Links requiring manual access",false,this::browserHandoffs);
   label("Newspapers",18,true);button("Preferred newspapers",false,this::choose);button(Folder.ready(this)?"Folder: Download/Newspaper":"Choose Newspaper folder",false,this::pick);
@@ -73,10 +131,10 @@ public class MainActivity extends Activity {
  }
  private void pick(){Intent i=new Intent(Intent.ACTION_OPEN_DOCUMENT_TREE).addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION|Intent.FLAG_GRANT_WRITE_URI_PERMISSION|Intent.FLAG_GRANT_PERSISTABLE_URI_PERMISSION|Intent.FLAG_GRANT_PREFIX_URI_PERMISSION);
   i.putExtra(DocumentsContract.EXTRA_INITIAL_URI,Uri.parse("content://com.android.externalstorage.documents/document/primary%3ADownload"));try{startActivityForResult(i,PICK);}catch(Exception e){toast("Folder picker unavailable");}}
- @Override protected void onActivityResult(int request,int result,Intent data){super.onActivityResult(request,result,data);if(request==PICK&&result!=RESULT_OK){pending=null;pendingDate=null;return;}if(request==PICK&&result==RESULT_OK&&data!=null){if(Folder.grant(this,data.getData(),data.getFlags())){Logbook.event(this,"FOLDER_GRANTED","exact folder");toast("Newspaper folder connected");if(pending!=null){String link=pending;pending=null;submit(link.isEmpty()?null:link,pendingDate);}else if(settings)showSettings();else home();}else toast("Select Internal storage > Download > Newspaper only.");}}
+ @Override protected void onActivityResult(int request,int result,Intent data){super.onActivityResult(request,result,data);if(request==PICK&&result!=RESULT_OK){pending=null;pendingDate=null;pendingShare=null;return;}if(request==PICK&&result==RESULT_OK&&data!=null){if(Folder.grant(this,data.getData(),data.getFlags())){Logbook.event(this,"FOLDER_GRANTED","exact folder");toast("Newspaper folder connected");if(pendingShare!=null){Uri shared=pendingShare;pendingShare=null;home();chooseImport(new Folder.Existing("Shared PDF",shared));}else if(pending!=null){String link=pending;pending=null;submit(link.isEmpty()?null:link,pendingDate);}else if(settings)showSettings();else home();}else toast("Select Internal storage > Download > Newspaper only.");}}
  private void submit(String link){submit(link,Edition.today());}
  private void submit(String link,java.time.LocalDate date){if(!Folder.ready(this)){pending=link==null?"":link;pendingDate=date;pick();return;}
-  if(link!=null&&SourceParser.restrictedHost(link)){BrowserQueue.put(this,Edition.today(),"LIST",link);browserHandoffs();return;}
+  if(link!=null&&(SourceParser.restrictedHost(link)||SourceParser.officialHinduHost(link))){BrowserQueue.put(this,Edition.today(),"LIST",link);browserHandoffs();return;}
   if(link!=null&&SourceParser.pdfUrl(link)){new AlertDialog.Builder(this).setTitle("Which newspaper is this direct PDF?").setItems(Edition.NAMES,(d,w)->{toast(DownloadWorker.now(this,link,Edition.CODES[w],date)?"Download queued":"Could not securely queue link");}).setNegativeButton("Cancel",null).show();return;}
   if(Prefs.selected(this).isEmpty()){choose();return;}toast(DownloadWorker.now(this,link,null,date)?"Queued. You can leave the app.":"Could not securely queue link");}
  private void chooseDate(){

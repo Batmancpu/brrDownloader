@@ -21,4 +21,9 @@ public class OfficialProviderTest {
   assertEquals("Journey Line",Edition.name("JL"));assertEquals("Early Times",Edition.name("EAT"));
   assertEquals("08_12_2026_JL_OFF.pdf",Edition.filename(date,"JL","OFF"));
  }
+ @Test public void rejectsSubstringDate(){
+  String html="<title>Journey Line — 18 December 2026</title><a href='/files/synthetic/v1/edition.pdf'>Download PDF</a>";
+  assertNull(OfficialProvider.parse("JL",date,html));
+  assertNotNull(OfficialProvider.parse("JL",date.plusDays(10),html));
+ }
 }

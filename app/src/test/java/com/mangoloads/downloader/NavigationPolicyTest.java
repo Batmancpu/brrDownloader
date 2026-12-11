@@ -13,4 +13,9 @@ public class NavigationPolicyTest {
   assertTrue(SourceParser.restrictedHost("https://www.devuploads.com/a"));
   assertFalse(SourceParser.restrictedHost("https://devuploads.com.example.org/a"));
  }
+ @org.junit.Test public void blocksAutomatedPublisherReaderWithoutBlockingUnrelatedDomains(){
+  org.junit.Assert.assertTrue(SourceParser.officialHinduHost("https://epaper.thehindu.com/"));
+  org.junit.Assert.assertFalse(SourceParser.officialHinduHost("https://thehindu.com.example.org/"));
+  org.junit.Assert.assertFalse(SourceParser.officialHinduHost("not a URL"));
+ }
 }

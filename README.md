@@ -18,3 +18,6 @@ Build JDK 17, Gradle 8.9, SDK 35: gradle :app:testDebugUnitTest :app:lintDebug :
 
 
 The 0.7.0 home screen opens existing PDFs, can fetch a past dated edition from supported sources, and reports readable per-paper status. New filenames use DD_MM_YYYY_PUBLICATION_SOURCE.pdf; existing compact-date filenames still count as saved. Notification opt-in is in Settings. No automatic Hindu or Indian Express source is claimed.
+
+
+The 0.8.0 dashboard adds a large daily action, a clearer source state and Android Share for an already-authorized PDF. The publisher’s Hindu ePaper reader is not automated. CI runs a real Android emulator before releasing.

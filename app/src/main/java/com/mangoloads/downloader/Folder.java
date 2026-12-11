@@ -50,7 +50,7 @@ final class Folder {
   try(InputStream in=c.getContentResolver().openInputStream(u)){byte[] b=new byte[5];if(in==null)throw new IOException("Cannot read PDF");new DataInputStream(in).readFully(b);if(!Arrays.equals(b,new byte[]{37,80,68,70,45}))throw new IOException("Not PDF");}
   try(ParcelFileDescriptor fd=c.getContentResolver().openFileDescriptor(u,"r");PdfRenderer pdf=new PdfRenderer(fd)){if(pdf.getPageCount()<1)throw new IOException("Empty PDF");return pdf.getPageCount();}
  }
- static Uri publish(Context c,File f,String filename)throws Exception{
+ static synchronized Uri publish(Context c,File f,String filename)throws Exception{
   Uri existing=find(c,filename);if(existing!=null){validateUri(c,existing);return existing;}
   ContentResolver cr=c.getContentResolver();String temp="brr-"+UUID.randomUUID()+".part";Uri partial=DocumentsContract.createDocument(cr,root(c),"application/octet-stream",temp);if(partial==null)throw new IOException("Cannot create document");
   boolean success=false;

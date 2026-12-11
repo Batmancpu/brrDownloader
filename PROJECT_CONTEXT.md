@@ -18,3 +18,7 @@ Actual publisher PDF research: Journey Line 2026-12-08 and 2026-12-07 date-speci
 
 ## 0.7.0
 Read-only access to saved PDFs from the exact granted folder; dated backfill for qualified publishers, backwards-compatible duplicate detection, readable states, optional notifications, and published APK verification. Do not enable undated experimental Pioneer discovery by default. No gates bypassed. Recheck publisher and physical-device behavior independently.
+
+
+## 0.8.0
+Weather-inspired, accessible dashboard with clear source state; user-initiated PDF Share import (one transient URI, one persisted destination tree); strict date-token verification; no automated reader access. The Hindu’s published terms require written permission for automated access, and no authorized current unattended feed was verified. Preserve supported publisher sources and fixture limits; do not claim The Hindu works from an emulator fixture.

@@ -19,7 +19,10 @@ jobs:
           gradle-version: '8.9'
       - name: Build APK for device verification
         run: |
-          echo y | sdkmanager 'platforms;android-35' 'build-tools;35.0.0'
+          tools="$ANDROID_HOME/cmdline-tools/latest/bin"
+          (yes || true) | "$tools/sdkmanager" --licenses >/dev/null
+          "$tools/sdkmanager" 'platforms;android-35' 'build-tools;35.0.0'
+          echo "$tools" >> "$GITHUB_PATH"
           gradle --no-daemon :app:assembleDebug
       - name: Enable KVM
         run: |

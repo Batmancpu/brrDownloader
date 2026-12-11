@@ -19,6 +19,6 @@ public class OfficialProviderTest {
   assertFalse(OfficialProvider.pdfAllowed("JL","https://epaper.journeyline.in/files/id/v4/page1.pdf"));
   assertFalse(OfficialProvider.pdfAllowed("JL","http://epaper.journeyline.in/files/id/v4/edition.pdf"));
   assertEquals("Journey Line",Edition.name("JL"));assertEquals("Early Times",Edition.name("EAT"));
-  assertEquals("08122026_JL_OFF.pdf",Edition.filename(date,"JL","OFF"));
+  assertEquals("08_12_2026_JL_OFF.pdf",Edition.filename(date,"JL","OFF"));
  }
 }

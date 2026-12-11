@@ -29,6 +29,7 @@ final class Edition {
   return null;
  }
  static String id(LocalDate d,String code){if(!Arrays.asList(CODES).contains(code)&&!"UNK".equals(code))throw new IllegalArgumentException();return d+"_"+code;}
- static String filename(LocalDate d,String code,String source){if(!code.matches("[A-Z]{2,4}")||!source.matches("[A-Z0-9]{2,5}"))throw new IllegalArgumentException();return d.format(DateTimeFormatter.ofPattern("ddMMuuuu",Locale.ROOT))+"_"+code+"_"+source+".pdf";}
+ static String filename(LocalDate d,String code,String source){if(!code.matches("[A-Z]{2,4}")||!source.matches("[A-Z0-9]{2,5}"))throw new IllegalArgumentException();return d.format(DateTimeFormatter.ofPattern("dd_MM_uuuu",Locale.ROOT))+"_"+code+"_"+source+".pdf";}
+ static String legacyFilename(LocalDate d,String code,String source){return filename(d,code,source).replaceFirst("^([0-9]{2})_([0-9]{2})_([0-9]{4})_", "$1$2$3_");}
  static boolean retryable(int status){return status==408||status==429||status==500||status==502||status==503||status==504;}
 }

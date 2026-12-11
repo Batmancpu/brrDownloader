@@ -14,3 +14,7 @@ Audit: raw HTTP discovery could not follow even legitimate same-host redirects; 
 
 ## 0.6.0
 Actual publisher PDF research: Journey Line 2026-12-08 and 2026-12-07 date-specific reader pages expose a normal download link without JavaScript; both PDFs opened with 12 pages and correct front-page dates. Early Times 2026-12-07 and 2026-11-30 public PDFs likewise opened with 12 pages; today's Early Times reader was unavailable during inspection. Kashmir Observer older 8-page full PDFs verified, today's public full-PDF link absent, so not integrated. The Pioneer historical 16-page edition verified; present-day direct link unresolved. Added opt-in JL/EAT publication codes and independent official dated-page adapters, same-origin full-issue URL validation, advertised page-count check when available, synthetic parser and navigation tests. No new private source information or credentials. The Hindu remains unresolved, no substitutions or device-level acceptance claims. Do not call external PDF inspection an Android end-to-end test.
+
+
+## 0.7.0
+Read-only access to saved PDFs from the exact granted folder; dated backfill for qualified publishers, backwards-compatible duplicate detection, readable states, optional notifications, and published APK verification. Do not enable undated experimental Pioneer discovery by default. No gates bypassed. Recheck publisher and physical-device behavior independently.

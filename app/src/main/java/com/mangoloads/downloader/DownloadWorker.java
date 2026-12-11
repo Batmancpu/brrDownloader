@@ -23,7 +23,7 @@ public class DownloadWorker extends Worker {
  static void schedule(Context c){WorkManager wm=WorkManager.getInstance(c);if(!Prefs.automatic(c)){wm.cancelUniqueWork("daily-v3");return;}
   PeriodicWorkRequest r=new PeriodicWorkRequest.Builder(DownloadWorker.class,30,TimeUnit.MINUTES).setConstraints(constraints(c)).setInputData(new Data.Builder().putString("mode","daily").build()).build();wm.enqueueUniquePeriodicWork("daily-v3",ExistingPeriodicWorkPolicy.UPDATE,r);
  }
- static boolean now(Context c,String url,String paper){Data.Builder d=new Data.Builder().putString("mode","manual").putString("date",Edition.today().toString());try{if(url!=null)d.putString("sealed_link",BrowserQueue.seal(url));}catch(Exception e){Logbook.error(c,"MANUAL_LINK_SEAL_FAILED",e);return false;}if(paper!=null)d.putString("paper",paper);
+ static boolean now(Context c,String url,String paper,LocalDate date){Data.Builder d=new Data.Builder().putString("mode","manual").putString("date",date.toString());try{if(url!=null)d.putString("sealed_link",BrowserQueue.seal(url));}catch(Exception e){Logbook.error(c,"MANUAL_LINK_SEAL_FAILED",e);return false;}if(paper!=null)d.putString("paper",paper);
   OneTimeWorkRequest r=new OneTimeWorkRequest.Builder(DownloadWorker.class).setConstraints(constraints(c)).setInputData(d.build()).setBackoffCriteria(BackoffPolicy.EXPONENTIAL,30,TimeUnit.SECONDS).build();
   WorkManager.getInstance(c).enqueueUniqueWork("manual-v3",ExistingWorkPolicy.APPEND_OR_REPLACE,r);return true;
  }
@@ -38,7 +38,7 @@ public class DownloadWorker extends Worker {
    Logbook.event(c,"WORK_START",(manual?"manual":"scheduled")+" "+today+" attempt="+getRunAttemptCount());
    Set<String> selected=Prefs.selected(c);Set<String> saved=new HashSet<>();Set<String> attempted=new HashSet<>();
    for(String paper:selected)if(already(today,paper))saved.add(paper);
-   String supplied=getInputData().getString("link"),sealed=getInputData().getString("sealed_link"),manualPaper=getInputData().getString("paper");if(sealed!=null)supplied=BrowserQueue.open(sealed);
+   String supplied=null,sealed=getInputData().getString("sealed_link"),manualPaper=getInputData().getString("paper");if(sealed!=null)supplied=BrowserQueue.open(sealed);
    if(supplied!=null&&manualPaper!=null){selected=Collections.singleton(manualPaper);saved.retainAll(selected);attempted.add(manualPaper);if(fetchPdf(today,manualPaper,"MAN",supplied))saved.add(manualPaper);}
    else if(supplied!=null){
     discover(supplied,today,"EPW",selected,saved,attempted,false);
@@ -48,16 +48,16 @@ public class DownloadWorker extends Worker {
     Set<String> privateSelected=new HashSet<>(selected);privateSelected.remove("JL");privateSelected.remove("EAT");privateSelected.removeAll(saved);
     if(p!=null&&!privateSelected.isEmpty()){discover(p.url(today),today,p.source,privateSelected,saved,attempted,false);}
     else if(p==null)Logbook.event(c,"PRIVATE_LOCKED","automatic source unavailable");
-    if(selected.contains("TP")&&!saved.contains("TP")&&!isStopped())discover("https://epaper.dailypioneer.com/",today,"OFF",Collections.singleton("TP"),saved,attempted,true);
+    // Undated experimental publisher discovery is not an automatic source.
    }
    for(String paper:selected)if(!saved.contains(paper)&&!attempted.contains(paper))QueueStore.set(c,today,paper,"NA","UNAVAILABLE","No qualified PDF source");for(String paper:saved)BrowserQueue.remove(c,today,paper);
    Logbook.event(c,"WORK_END","saved="+saved.size()+" attempted="+attempted.size());
-   if(manual||!attempted.isEmpty()){int handoffs=BrowserQueue.list(c,today).size();post(FINAL,"Newspaper results",saved.size()+" saved; "+Math.max(0,selected.size()-saved.size())+" unavailable."+(handoffs>0?" Open app to continue in browser.":""),-1,false);}
+   if(manual||!attempted.isEmpty()){int handoffs=BrowserQueue.list(c,today).size();if(manual||!saved.isEmpty()||handoffs>0)post(FINAL,"Newspaper results",saved.size()+" available · "+Math.max(0,selected.size()-saved.size())+" not saved"+(handoffs>0?" · Some require manual access.":""),-1,false); }
    return Result.success();
   }catch(Exception e){Logbook.error(c,"WORK_FAILURE",e);return getRunAttemptCount()<2?Result.retry():Result.failure();}
   finally{HttpURLConnection a=active;if(a!=null)a.disconnect();active=null;c.getSystemService(NotificationManager.class).cancel(PROGRESS);LOCK.unlock();}
  }
- boolean already(LocalDate date,String code){for(String source:new String[]{"EPW","OFF","MAN"})try{android.net.Uri u=Folder.find(c,Edition.filename(date,code,source));if(u!=null){Folder.validateUri(c,u);QueueStore.set(c,date,code,source,"DONE","Existing verified PDF");return true;}}catch(Exception e){Logbook.error(c,"EXISTING_CHECK",e);}return false;}
+ boolean already(LocalDate date,String code){for(String source:new String[]{"EPW","OFF","MAN"})try{android.net.Uri u=Folder.find(c,Edition.filename(date,code,source));if(u==null)u=Folder.find(c,Edition.legacyFilename(date,code,source));if(u!=null){Folder.validateUri(c,u);QueueStore.set(c,date,code,source,"DONE","Existing verified PDF");return true;}}catch(Exception e){Logbook.error(c,"EXISTING_CHECK",e);}return false;}
  private boolean officialPdf(LocalDate date,String code){
   String url=OfficialProvider.editionUrl(code,date);if(url==null)return false;
   try{
